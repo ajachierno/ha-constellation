@@ -19,3 +19,11 @@ async def fake_openrouter(socket_enabled, monkeypatch):
     monkeypatch.setattr(realtime, "KEY_CHECK_URL", server.key_check_url)
     yield server
     await server.stop()
+
+
+@pytest.fixture
+def integration(hass, enable_custom_integrations):
+    """Let Home Assistant load Constellation from custom_components."""
+    # Conversation is a manifest dependency that needs packages the test
+    # requirements do not install. Nothing tested with this fixture calls it.
+    hass.config.components.add("conversation")

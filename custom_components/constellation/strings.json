@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to OpenRouter",
+        "description": "Calls are billed to your own OpenRouter account. The key needs access to realtime models and the account needs a balance.",
+        "data": {
+          "api_key": "OpenRouter API key"
+        },
+        "data_description": {
+          "api_key": "The key is stored in Home Assistant and is not sent to the dashboard."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Enter a new OpenRouter API key",
+        "description": "OpenRouter rejected the saved key.",
+        "data": {
+          "api_key": "OpenRouter API key"
+        },
+        "data_description": {
+          "api_key": "The key is stored in Home Assistant and is not sent to the dashboard."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "OpenRouter did not accept this key.",
+      "cannot_connect": "Could not reach OpenRouter. Check the internet connection and try again."
+    },
+    "abort": {
+      "reauth_successful": "The new key has been saved."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Call settings",
+        "description": "Changes apply from the next call.",
+        "data": {
+          "model": "Model",
+          "voice": "Voice",
+          "prompt": "Personality",
+          "house_control": "House control",
+          "allow_protected": "Allow locks, alarms and garage doors",
+          "max_call_minutes": "Longest call",
+          "silence_seconds": "Hang up on silence",
+          "daily_minutes": "Daily limit",
+          "admin_only": "Administrators only"
+        },
+        "data_description": {
+          "model": "The mini model is the smaller variant of the default.",
+          "voice": "The voice you hear during a call.",
+          "prompt": "Instructions for how the assistant talks and behaves.",
+          "house_control": "When on, the voice can read and control the devices you have exposed to Assist. When off, it only talks.",
+          "allow_protected": "Turning this on lets the voice operate locks, alarm panels, and garage, gate and door covers that are exposed to Assist.",
+          "max_call_minutes": "A call ends when it reaches this length.",
+          "silence_seconds": "A call ends when you have not spoken and the voice has not replied for this long.",
+          "daily_minutes": "Total call minutes per day for the whole house. Set to 0 for no limit.",
+          "admin_only": "Anyone allowed to start a call can control everything exposed to Assist, whatever their own permissions, so while this is off every signed-in user can."
+        }
+      }
+    }
+  }
+}

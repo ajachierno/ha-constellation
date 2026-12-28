@@ -1,0 +1,182 @@
+"""Setup, options and reauthentication."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.const import CONF_API_KEY
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from .const import (
+    CONF_ADMIN_ONLY,
+    CONF_ALLOW_PROTECTED,
+    CONF_DAILY_MIN,
+    CONF_HOUSE_CONTROL,
+    CONF_MAX_CALL_MIN,
+    CONF_MODEL,
+    CONF_PROMPT,
+    CONF_SILENCE_S,
+    CONF_VOICE,
+    DEFAULT_OPTIONS,
+    DOMAIN,
+    MODELS,
+    VOICES,
+)
+from .realtime import RealtimeError, validate_key
+
+_KEY_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_API_KEY): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        )
+    }
+)
+
+_NUMBERS = (CONF_MAX_CALL_MIN, CONF_SILENCE_S, CONF_DAILY_MIN)
+
+
+async def _key_error(hass: HomeAssistant, key: str) -> str | None:
+    """Return the form error for a key, or None if OpenRouter accepts it."""
+    try:
+        await validate_key(async_get_clientsession(hass), key)
+    except RealtimeError as err:
+        return "invalid_auth" if err.code == "key_rejected" else "cannot_connect"
+    except Exception:
+        # Such as a key with a line break in it, which cannot be sent. The
+        # exception can quote the key, so it is neither logged nor shown.
+        return "invalid_auth"
+    return None
+
+
+class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Take the OpenRouter key, at setup and again if it stops working."""
+
+    VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the options flow."""
+        return ConstellationOptionsFlow()
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set up the integration."""
+        errors = {}
+        if user_input is not None:
+            key = user_input[CONF_API_KEY].strip()
+            if error := await _key_error(self.hass, key):
+                errors["base"] = error
+            else:
+                return self.async_create_entry(
+                    title="Constellation",
+                    data={CONF_API_KEY: key},
+                    options=dict(DEFAULT_OPTIONS),
+                )
+        return self.async_show_form(
+            step_id="user", data_schema=_KEY_SCHEMA, errors=errors
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start over with a new key."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Replace the key."""
+        errors = {}
+        if user_input is not None:
+            key = user_input[CONF_API_KEY].strip()
+            if error := await _key_error(self.hass, key):
+                errors["base"] = error
+            else:
+                return self.async_update_reload_and_abort(
+                    self._get_reauth_entry(), data_updates={CONF_API_KEY: key}
+                )
+        return self.async_show_form(
+            step_id="reauth_confirm", data_schema=_KEY_SCHEMA, errors=errors
+        )
+
+
+class ConstellationOptionsFlow(OptionsFlow):
+    """Change how calls behave. Each call reads the options when it starts."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show and save the options."""
+        if user_input is not None:
+            # The number boxes send floats. Round up, so that a fraction of a
+            # minute never becomes 0, which means no daily limit.
+            numbers = {name: math.ceil(user_input[name]) for name in _NUMBERS}
+            return self.async_create_entry(data=user_input | numbers)
+        current = DEFAULT_OPTIONS | self.config_entry.options
+        return self.async_show_form(step_id="init", data_schema=_options(current))
+
+
+def _options(current: Mapping[str, Any]) -> vol.Schema:
+    """The options form, filled with the current values."""
+
+    def required(name: str) -> vol.Required:
+        return vol.Required(name, default=current[name])
+
+    return vol.Schema(
+        {
+            required(CONF_MODEL): _dropdown(MODELS),
+            required(CONF_VOICE): _dropdown(VOICES),
+            # A suggested value, not a default: an emptied box is left out of
+            # the input, and must stay empty.
+            vol.Optional(
+                CONF_PROMPT,
+                default="",
+                description={"suggested_value": current[CONF_PROMPT]},
+            ): TextSelector(TextSelectorConfig(multiline=True)),
+            required(CONF_HOUSE_CONTROL): BooleanSelector(),
+            required(CONF_ALLOW_PROTECTED): BooleanSelector(),
+            required(CONF_MAX_CALL_MIN): _number("minutes", 1, 30),
+            required(CONF_SILENCE_S): _number("seconds", 30, 600),
+            required(CONF_DAILY_MIN): _number("minutes", 0),
+            required(CONF_ADMIN_ONLY): BooleanSelector(),
+        }
+    )
+
+
+def _dropdown(options: list[str]) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
+    )
+
+
+def _number(unit: str, minimum: int, maximum: int | None = None) -> NumberSelector:
+    config = NumberSelectorConfig(
+        min=minimum, step=1, unit_of_measurement=unit, mode=NumberSelectorMode.BOX
+    )
+    if maximum is not None:
+        config["max"] = maximum
+    return NumberSelector(config)

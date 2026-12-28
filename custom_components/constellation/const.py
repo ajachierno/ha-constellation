@@ -38,4 +38,23 @@ VOICES = [
     "verse",
 ]
 
+DEFAULT_PROMPT = (
+    "You are a friendly voice assistant for this home. "
+    "Keep your answers short and natural. "
+    "After you do something, say briefly what you did."
+)
+
+# What a new entry starts with.
+DEFAULT_OPTIONS = {
+    CONF_MODEL: DEFAULT_MODEL,
+    CONF_VOICE: DEFAULT_VOICE,
+    CONF_PROMPT: DEFAULT_PROMPT,
+    CONF_HOUSE_CONTROL: True,
+    CONF_ALLOW_PROTECTED: False,
+    CONF_MAX_CALL_MIN: 10,
+    CONF_SILENCE_S: 120,
+    CONF_DAILY_MIN: 60,
+    CONF_ADMIN_ONLY: False,
+}
+
 CARD_URL = "/constellation/constellation-card.js"
