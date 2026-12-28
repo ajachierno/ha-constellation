@@ -13,7 +13,17 @@
       },
       "reauth_confirm": {
         "title": "Enter a new OpenRouter API key",
-        "description": "OpenRouter rejected the saved key.",
+        "description": "OpenRouter rejected the saved key, or the key has no access to realtime models.",
+        "data": {
+          "api_key": "OpenRouter API key"
+        },
+        "data_description": {
+          "api_key": "The key is stored in Home Assistant and is not sent to the dashboard."
+        }
+      },
+      "reconfigure": {
+        "title": "Replace the OpenRouter API key",
+        "description": "The new key takes the place of the saved one. Your settings stay as they are, and running calls end.",
         "data": {
           "api_key": "OpenRouter API key"
         },
@@ -28,7 +38,8 @@
       "busy": "OpenRouter is busy right now. Try again in a moment."
     },
     "abort": {
-      "reauth_successful": "The new key has been saved."
+      "reauth_successful": "The new key has been saved.",
+      "reconfigure_successful": "The new key has been saved."
     }
   },
   "options": {

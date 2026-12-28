@@ -258,6 +258,38 @@ async def test_reauth_replaces_the_key_and_reloads(
     )
 
 
+async def test_reconfigure_replaces_the_key_and_keeps_the_options(
+    hass: HomeAssistant, fake_openrouter
+):
+    entry = _entry(hass, voice="cedar", allow_protected=True, daily_minutes=5)
+    options = dict(entry.options)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    first_runtime = entry.runtime_data
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    # The saved key is not shown.
+    assert KEY not in str(result)
+
+    for status, error in ((401, "invalid_auth"), (503, "busy")):
+        fake_openrouter.key_status = status
+        result = await _submit_key(hass, result["flow_id"], "test-key-bad")
+        assert result["errors"] == {"base": error}
+        assert entry.data == {"api_key": KEY}
+
+    fake_openrouter.key_status = 200
+    result = await _submit_key(hass, result["flow_id"], f" {NEW_KEY} ")
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert fake_openrouter.key_headers["Authorization"] == f"Bearer {NEW_KEY}"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert entry.data == {"api_key": NEW_KEY}
+    assert entry.options == options
+    assert entry.runtime_data is not first_runtime
+
+
 def test_english_translation_is_a_copy_of_the_strings():
     folder = Path(realtime.__file__).parent
 

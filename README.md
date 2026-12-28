@@ -38,6 +38,8 @@ Once Constellation is accepted into the default catalog, you can skip steps 2 an
 
 The key is stored in Home Assistant and is not sent to the dashboard. Setup checks that OpenRouter accepts the key. It does not check for credit or realtime access, so a problem with those shows up on the first call.
 
+To replace the key, open the integration under Settings, then Devices & services, and choose "Reconfigure" from its three-dot menu. Your other settings stay as they are.
+
 To change how calls behave, open the integration's settings. Changes apply from the next call. Turning off "House control" or "Allow locks, alarms and garage doors", or turning on "Administrators only", takes effect at once, also for what the voice may do in calls that are running.
 
 | Setting | What it does | Default |
@@ -223,8 +225,8 @@ The integration has not yet been run in a real Home Assistant or on a live call.
 | The call reached the longest time allowed. Tap to start another. | Raise "Longest call" if you need longer calls. |
 | Nobody spoke for a while, so the call ended. Tap to start another. | Raise "Hang up on silence" if calls end too soon. |
 | The call minutes for today are used up. Try again tomorrow, or ask an administrator to raise the limit. | Raise "Daily limit", or wait until tomorrow. |
-| OpenRouter did not accept the saved key. An administrator has to enter a new one. | Enter a new key when Home Assistant asks for one on the integrations page. |
-| The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access, see [Requirements](#requirements). To replace the key, delete the integration and add it again. That resets every setting to its default. |
+| OpenRouter did not accept the saved key. An administrator has to enter a new one. | Enter a new key when Home Assistant asks for one on the integrations page, or [replace the key](#set-up) yourself. |
+| The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access, see [Requirements](#requirements). Home Assistant asks for a new key on the integrations page. You can also [replace the key](#set-up) yourself. |
 | The OpenRouter account is out of credit. Add credit at openrouter.ai and try again. | Add credit. See [Cost and limits](#cost-and-limits). |
 | Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later. | Check the connection. OpenRouter may also be down. |
 | OpenRouter ended the call. Tap to start another. | Start a new call. If it keeps happening, check the Home Assistant log. |

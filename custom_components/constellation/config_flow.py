@@ -1,4 +1,4 @@
-"""Setup, options and reauthentication."""
+"""Setup, options, and replacing the key."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ async def _key_error(hass: HomeAssistant, key: str) -> str | None:
 
 
 class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Take the OpenRouter key, at setup and again if it stops working."""
+    """Take the OpenRouter key, at setup and whenever it has to be replaced."""
 
     VERSION = 1
 
@@ -117,7 +117,23 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Replace the key."""
+        """Replace a key that doesn't work."""
+        return await self._replace_key(
+            "reauth_confirm", self._get_reauth_entry(), user_input
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Replace the key because the user wants to."""
+        return await self._replace_key(
+            "reconfigure", self._get_reconfigure_entry(), user_input
+        )
+
+    async def _replace_key(
+        self, step_id: str, entry: ConfigEntry, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        """Ask for a new key and save it. The options stay as they are."""
         errors = {}
         if user_input is not None:
             key = user_input[CONF_API_KEY].strip()
@@ -125,10 +141,10 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = error
             else:
                 return self.async_update_reload_and_abort(
-                    self._get_reauth_entry(), data_updates={CONF_API_KEY: key}
+                    entry, data_updates={CONF_API_KEY: key}
                 )
         return self.async_show_form(
-            step_id="reauth_confirm", data_schema=_KEY_SCHEMA, errors=errors
+            step_id=step_id, data_schema=_KEY_SCHEMA, errors=errors
         )
 
 
