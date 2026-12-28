@@ -26,6 +26,7 @@ DEFAULTS = {
     "house_control": True,
     "allow_protected": False,
     "history": False,
+    "web_search": False,
     "max_call_minutes": 10,
     "silence_seconds": 120,
     "daily_minutes": 60,
@@ -160,6 +161,7 @@ async def test_options_flow_saves_every_option(hass: HomeAssistant):
         "house_control": False,
         "allow_protected": True,
         "history": True,
+        "web_search": True,
         "max_call_minutes": 30,
         "silence_seconds": 30,
         "daily_minutes": 0,
@@ -181,6 +183,7 @@ async def test_options_left_alone_keep_their_values(hass: HomeAssistant):
         house_control=False,
         allow_protected=True,
         history=True,
+        web_search=True,
         max_call_minutes=5,
         silence_seconds=45,
         daily_minutes=15,
@@ -332,6 +335,9 @@ def test_setup_says_everything_that_leaves_the_network():
         "time zone",
         "With history on",
         "names of the automations, scripts and people",
+        "With web search on",
+        "the words the voice searches for",
+        "which searches the web with them",
         "address of its page on GitHub",
         "public IP address",
         "never sent",
@@ -383,6 +389,7 @@ def test_openrouter_is_the_only_place_the_code_can_reach():
     assert set(re.findall(r"(?:https?|wss?)://openrouter\.ai[\w/.-]*", python)) == {
         "wss://openrouter.ai/api/alpha/realtime",
         "https://openrouter.ai/api/v1/key",
+        "https://openrouter.ai/api/v1/responses",
     }
     # The card only talks to Home Assistant, over the connection the dashboard
     # already has. It has no way of its own to send anything.
@@ -399,6 +406,22 @@ def test_openrouter_is_the_only_place_the_code_can_reach():
         'createElement("script")',
     ):
         assert way_out not in card, way_out
+
+
+def test_web_search_option_explains_what_it_sends_and_costs_on_screen():
+    strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+    init = strings["options"]["step"]["init"]
+    assert "search the web" in init["data"]["web_search"]
+    text = init["data_description"]["web_search"]
+    for said in (
+        "sent to OpenRouter and on to OpenAI",
+        "anything that was said",
+        "not a guarantee",
+        "billed to your OpenRouter account",
+        "Leave this off if",
+    ):
+        assert said in text
+    assert DEFAULT_OPTIONS["web_search"] is False
 
 
 def test_history_option_explains_its_privacy_cost_on_screen():

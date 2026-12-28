@@ -22,7 +22,6 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .access import current_options
 from .const import (
     CONF_DAILY_MIN,
-    CONF_HOUSE_CONTROL,
     CONF_MODEL,
     CONF_PROMPT,
     CONF_VOICE,
@@ -171,8 +170,7 @@ class Call:
         """Hold the connection to OpenRouter for as long as the call lasts."""
         reason = "failed"
         try:
-            if self._options[CONF_HOUSE_CONTROL]:
-                await self._tools.async_load()
+            await self._tools.async_load()
             ws = await connect(
                 async_get_clientsession(self._hass),
                 self._key,

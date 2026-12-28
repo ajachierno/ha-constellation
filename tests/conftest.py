@@ -29,13 +29,14 @@ async def fake_openrouter(socket_enabled, monkeypatch):
     from aiohttp import ClientWebSocketResponse
     from homeassistant.util.async_ import get_scheduled_timer_handles
 
-    from custom_components.constellation import realtime
+    from custom_components.constellation import realtime, web
     from tests.fake_openrouter import FakeOpenRouter
 
     server = FakeOpenRouter()
     await server.start()
     monkeypatch.setattr(realtime, "REALTIME_URL", server.realtime_url)
     monkeypatch.setattr(realtime, "KEY_CHECK_URL", server.key_check_url)
+    monkeypatch.setattr(web, "WEB_SEARCH_URL", server.web_search_url)
     yield server
     await server.stop()
 

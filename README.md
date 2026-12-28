@@ -55,7 +55,7 @@ The setup screen lists everything that leaves your network, and you have to tick
 
 To replace the key, open the integration under Settings, then Devices & services, and choose "Reconfigure" from its three-dot menu. Your other settings stay as they are.
 
-To change how calls behave, open the integration's settings. Changes apply from the next call. Turning off "House control" or "Allow locks, alarms and garage doors", or turning on "Administrators only", takes effect at once, also for what the voice may do in calls that are running.
+To change how calls behave, open the integration's settings. Changes apply from the next call. Turning off "House control", history, web search or "Allow locks, alarms and garage doors", or turning on "Administrators only", takes effect at once, also for what the voice may do in calls that are running.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
@@ -65,6 +65,7 @@ To change how calls behave, open the integration's settings. Changes apply from 
 | House control | Lets the voice read and control exposed devices. When off, it only talks | On |
 | Allow locks, alarms and garage doors | See [What the voice can control](#what-the-voice-can-control) | Off |
 | Let the voice read the history of your home | See [History](#history) | Off |
+| Let the voice search the web | See [Web search](#web-search) | Off |
 | Longest call | A call ends at this length, 1 to 30 minutes | 10 minutes |
 | Hang up on silence | A call ends after this long with nobody speaking, 30 to 600 seconds | 120 seconds |
 | Daily limit | Total call minutes per day for the whole house. 0 means no limit | 60 minutes |
@@ -198,6 +199,16 @@ The voice only gets the history of devices you have exposed to Assist, and at mo
 
 This is off by default because history says more about a household than the current state does. See [Privacy](#privacy) before you turn it on.
 
+## Web search
+
+With "Let the voice search the web" turned on, you can ask about things outside your home: "who won the race on Sunday", "is the hardware store open tomorrow", "what is the news about the storm". It works with house control on or off.
+
+When the voice decides it needs a search, Home Assistant sends the search words to OpenRouter. OpenRouter has a small OpenAI model, `openai/gpt-5.4-mini`, search the web with OpenAI's own search and sum up what it finds in a few sentences. The voice reads that answer out and can name the sites it came from. No other company is contacted, and the card still sends nothing.
+
+Each search is billed to your OpenRouter account on top of the call. In tests in December 2026 a search cost about 2 US cents and took two to three seconds.
+
+This is off by default. The voice writes the search words itself from what is said in the call, so they can hold anything that was said. It is told to keep your home, its devices and the people in it out of a search unless you ask for exactly that, but that is an instruction to a model and not a guarantee. See [Privacy](#privacy) before you turn it on.
+
 ## Privacy
 
 The setup screen shows the list below, and setup does not go on until you tick "I understand what is sent outside my network". Until then, nothing is sent, not even the key check.
@@ -216,6 +227,7 @@ During a call, and only then, it sends:
 - With house control on, the names, other names and areas of the devices you have exposed to Assist, and the names and descriptions of your exposed scripts.
 - With house control on, the result of everything the voice does or looks up, such as the states and details of exposed devices, lists, and the date, time and time zone.
 - With history on, what the voice looks up in the logbook: the times at which exposed devices changed, and the names of the automations, scripts and people that caused the changes. This can show when a door was opened or when someone was home. With history off, which is the default, none of it is sent.
+- With web search on, the words the voice searches for. OpenRouter passes them to OpenAI, which searches the web with them and sends back a short answer. The voice writes the words itself, from what was said in the call. With web search off, which is the default, no search is made.
 - The name Constellation and the address of this repository, so OpenRouter can tell which app is calling. OpenRouter lists apps with their usage in its [public app rankings](https://openrouter.ai/rankings), so your calls count there under the name Constellation.
 
 As with anything you do online, OpenRouter also sees the public IP address of your home. Replies come back the same way: audio, and the text of what the voice says.

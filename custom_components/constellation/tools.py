@@ -8,17 +8,20 @@ from typing import TYPE_CHECKING, Any
 
 import probatio
 from homeassistant.auth.models import User
+from homeassistant.const import CONF_API_KEY
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.json import json_dumps
 
-from . import history
+from . import history, web
 from .access import current_options, may_call
 from .const import (
     CONF_ALLOW_PROTECTED,
     CONF_HISTORY,
     CONF_HOUSE_CONTROL,
+    CONF_WEB_SEARCH,
     DOMAIN,
     NAMED_DEVICE_PROMPT,
 )
@@ -34,7 +37,10 @@ _NOT_AT_TOP_LEVEL = {"oneOf", "anyOf", "allOf", "enum", "not"}
 
 
 class HouseTools:
-    """The Assist API for one call. Has no tools until it is loaded."""
+    """What the model can use during one call. Has no tools until it is loaded.
+
+    The Assist API with house control on, and the web search with that on.
+    """
 
     def __init__(
         self, hass: HomeAssistant, entry: ConstellationConfigEntry, user: User
@@ -57,6 +63,14 @@ class HouseTools:
 
     async def async_load(self) -> None:
         """Get the tools. Without them, a call is still good for a chat."""
+        options = current_options(self._entry)
+        if options[CONF_HOUSE_CONTROL]:
+            await self._async_load_house(options[CONF_HISTORY])
+        if options[CONF_WEB_SEARCH]:
+            self.prompt = f"{self.prompt}\n\n{web.PROMPT}".strip()
+            self.definitions.append(web.DEFINITION)
+
+    async def _async_load_house(self, with_history: bool) -> None:
         try:
             api = await llm.async_get_api(self._hass, llm.LLM_API_ASSIST, self._context)
         except Exception as err:
@@ -76,7 +90,7 @@ class HouseTools:
                     tool.name,
                     type(err).__name__,
                 )
-        if current_options(self._entry)[CONF_HISTORY]:
+        if with_history:
             self.prompt += f"\n\n{history.PROMPT}"
             self.definitions.append(history.DEFINITION)
 
@@ -95,7 +109,7 @@ class HouseTools:
     async def _async_call(self, name: str, arguments: str) -> Any:
         tools = self._api.tools if self._api else []
         tool = next((tool for tool in tools if tool.name == name), None)
-        if tool is None and name != history.TOOL_NAME:
+        if tool is None and name not in (history.TOOL_NAME, web.TOOL_NAME):
             return {"error": "There is no such tool."}
         try:
             args = json.loads(arguments or "{}")
@@ -105,6 +119,17 @@ class HouseTools:
             return {"error": "The arguments have to be a JSON object."}
 
         options = current_options(self._entry)
+        if name == web.TOOL_NAME:
+            # Read at use, like history. It does not need house control.
+            if not options[CONF_WEB_SEARCH]:
+                return {"error": "Web search has been switched off."}
+            if not may_call(self._entry, self._user):
+                return {"error": "Only administrators can use this now."}
+            return await web.async_search(
+                async_get_clientsession(self._hass),
+                self._entry.data[CONF_API_KEY],
+                args,
+            )
         if not options[CONF_HOUSE_CONTROL]:
             return {"error": "House control has been switched off."}
         if not may_call(self._entry, self._user):

@@ -90,7 +90,7 @@ async def connect(
     session: aiohttp.ClientSession, key: str, model: str
 ) -> aiohttp.ClientWebSocketResponse:
     """Open a realtime socket for one call. The caller closes it."""
-    headers = _auth(key) | {"HTTP-Referer": _REFERER, "X-OpenRouter-Title": _TITLE}
+    headers = app_headers(key)
     try:
         async with asyncio.timeout(TIMEOUT_S):
             return await session.ws_connect(
@@ -143,3 +143,8 @@ def parse_event(raw: str) -> dict[str, Any] | None:
 
 def _auth(key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {key}"}
+
+
+def app_headers(key: str) -> dict[str, str]:
+    """The key, and the name by which OpenRouter knows the app that calls."""
+    return _auth(key) | {"HTTP-Referer": _REFERER, "X-OpenRouter-Title": _TITLE}

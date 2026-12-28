@@ -4,6 +4,12 @@ DOMAIN = "constellation"
 
 REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime"
 KEY_CHECK_URL = "https://openrouter.ai/api/v1/key"
+WEB_SEARCH_URL = "https://openrouter.ai/api/v1/responses"
+
+# Searches the web for the voice and sums up what it finds. A model of OpenAI
+# with OpenAI's own search, so that a search reaches no company that a call
+# does not reach already.
+WEB_SEARCH_MODEL = "openai/gpt-5.4-mini"
 
 MODELS = ["openai/gpt-realtime-2.1", "openai/gpt-realtime-2.1-mini"]
 DEFAULT_MODEL = MODELS[0]
@@ -21,6 +27,7 @@ CONF_SILENCE_S = "silence_seconds"  # default 120, range 30-600
 CONF_DAILY_MIN = "daily_minutes"  # default 60, 0 = no limit
 CONF_ADMIN_ONLY = "admin_only"  # default False
 CONF_HISTORY = "history"  # default False
+CONF_WEB_SEARCH = "web_search"  # default False
 
 DEFAULT_VOICE = "marin"
 # The model's OpenRouter page lists no voices (only "marin" appears, in the
@@ -72,6 +79,7 @@ DEFAULT_OPTIONS = {
     CONF_DAILY_MIN: 60,
     CONF_ADMIN_ONLY: False,
     CONF_HISTORY: False,
+    CONF_WEB_SEARCH: False,
 }
 
 CARD_URL = "/constellation/constellation-card.js"

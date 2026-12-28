@@ -1,7 +1,8 @@
 """A stand-in for OpenRouter on 127.0.0.1.
 
 Tests ask for the ``fake_openrouter`` fixture (in conftest.py). It starts this
-server and points ``realtime.REALTIME_URL`` and ``realtime.KEY_CHECK_URL`` at it.
+server and points ``realtime.REALTIME_URL``, ``realtime.KEY_CHECK_URL`` and
+``web.WEB_SEARCH_URL`` at it.
 
 The statuses, codes and event fields that the tests use are the ones in
 OpenRouter's realtime guide, read in December 2026.
@@ -12,6 +13,9 @@ Set before the request:
     deaf             accept sockets, but read nothing from them, not even a close
     key_status       status returned by the key check (default 200)
     key_hang         never answer the key check
+    search_status    status returned by a web search (default 200)
+    search_reply     the body a web search returns, or a str for one that is no JSON
+    search_hang      never answer a web search
 
 Every socket a client opens is a ``FakeSocket`` in ``sockets``, oldest first.
 
@@ -36,6 +40,8 @@ The server itself has:
     upgrades                    how many websocket upgrades were asked for
     ws_headers, model           of the last upgrade request, accepted or not
     key_headers                 headers of the last key check (case-insensitive)
+    searches                    the body of every web search asked for, in order
+    search_headers              headers of the last web search (case-insensitive)
 
 For tests with one socket, the server also has the names of a socket (except
 ``headers`` and ``closed``), which mean the most recent one.
@@ -52,6 +58,19 @@ WAIT_S = 5
 
 # What a refused upgrade says in error.metadata.realtime_error_code.
 REALTIME_ERROR_CODES = {429: "rate_limited", 503: "provider_unavailable"}
+
+
+def search_reply(text: str, *urls: str) -> dict[str, Any]:
+    """What a web search sends back: the search it made, then its answer."""
+    notes = [{"type": "url_citation", "url": url} for url in urls]
+    answer = {"type": "output_text", "text": text, "annotations": notes}
+    return {
+        "status": "completed",
+        "output": [
+            {"type": "web_search_call", "status": "completed"},
+            {"type": "message", "role": "assistant", "content": [answer]},
+        ],
+    }
 
 
 def response_created(response_id: str = "resp_1") -> dict[str, Any]:
@@ -146,6 +165,12 @@ class FakeOpenRouter:
         self.deaf = False
         self.key_status = 200
         self.key_hang = False
+        self.search_status = 200
+        self.search_reply: Any = search_reply("It is sunny.")
+        self.search_hang = False
+        self.searches: list[dict[str, Any]] = []
+        self.search_headers: Any = None
+        self.web_search_url = ""
         self.sockets: list[FakeSocket] = []
         self.upgrades = 0
         self.ws_headers: Any = None
@@ -159,6 +184,7 @@ class FakeOpenRouter:
         app = web.Application()
         app.router.add_get("/realtime", self._realtime)
         app.router.add_get("/key", self._key)
+        app.router.add_post("/responses", self._search)
         self._server = TestServer(app, host="127.0.0.1")
 
     async def start(self) -> None:
@@ -166,6 +192,7 @@ class FakeOpenRouter:
         await self._server.start_server(access_log=None)
         self.realtime_url = str(self._server.make_url("/realtime").with_scheme("ws"))
         self.key_check_url = str(self._server.make_url("/key"))
+        self.web_search_url = str(self._server.make_url("/responses"))
 
     async def stop(self) -> None:
         self._stopping.set()
@@ -238,3 +265,12 @@ class FakeOpenRouter:
         if self.key_hang:
             await self._stopping.wait()
         return web.json_response({"data": {}}, status=self.key_status)
+
+    async def _search(self, request: web.Request) -> web.Response:
+        self.search_headers = request.headers.copy()
+        self.searches.append(await request.json())
+        if self.search_hang:
+            await self._stopping.wait()
+        if isinstance(self.search_reply, str):
+            return web.Response(text=self.search_reply, status=self.search_status)
+        return web.json_response(self.search_reply, status=self.search_status)
