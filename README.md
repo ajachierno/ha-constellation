@@ -1,6 +1,6 @@
 # Constellation
 
-Constellation is a Home Assistant integration with its own dashboard card. You tap the card and talk to your home in a live voice call. Calls go through [OpenRouter](https://openrouter.ai) with your own API key, and the voice can control the devices you have made available to Assist, Home Assistant's built-in voice assistant.
+Constellation is a Home Assistant integration with its own dashboard card. You tap the card and talk to your home in a live voice call. Calls go through [OpenRouter](https://openrouter.ai) with your own API key, and the voice can control the devices you have made available to Assist, Home Assistant's built-in voice assistant. Calls cost money, paid from your OpenRouter credit. See [Cost and limits](#cost-and-limits).
 
 ![The card during a call, with its points forming a light bulb](docs/card.png)
 
@@ -11,22 +11,22 @@ This project is not made or endorsed by Home Assistant or OpenRouter.
 ## Requirements
 
 - Home Assistant 2026.10 or newer.
-- An OpenRouter account with credit, and an API key with realtime access in OpenRouter's Global data region.
+- An OpenRouter account with credit, and an API key with realtime access. At the time of writing, OpenRouter's [realtime documentation](https://openrouter.ai/docs/guides/overview/multimodal/realtime) asks for a key in its Global data region.
 - A browser that reaches Home Assistant over https. See [Microphone](#microphone).
 
 ## Install
 
-You need HACS, the community store for Home Assistant. From Home Assistant 2026.11 it is built in and called Marketplace.
+You need HACS, the community store for Home Assistant. From Home Assistant 2026.11 it is built in and called Marketplace. On 2026.10 it is not built in, so [install HACS](https://www.hacs.xyz/docs/use/download/download/) first.
 
 [![Open this repository in your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ajachierno&repository=ha-constellation&category=integration)
 
-1. Open the store from the sidebar.
+1. Open HACS.
 2. Open the three-dot menu and choose "Custom repositories".
 3. Add `https://github.com/ajachierno/ha-constellation` with the type "Integration".
 4. Open Constellation in the list and download it.
 5. Restart Home Assistant.
 
-Constellation will be in the default catalog once it is accepted. Then you can skip steps 2 and 3.
+Once Constellation is accepted into the default catalog, you can skip steps 2 and 3.
 
 ## Set up
 
@@ -54,9 +54,11 @@ To change how calls behave, open the integration's settings. Changes apply from 
 
 ## Add the card
 
-Edit a dashboard, choose "Add card" and pick Constellation. Tap the card to start a call, and tap it again to hang up. Leaving the dashboard also hangs up.
+Before your first call, read the [warning about door relays](#locks-alarms-and-garage-doors).
 
-The visual editor covers every option. In YAML it looks like this:
+Edit a dashboard, choose "Add card" and pick Constellation. If it is not in the list, reload the browser page. Tap the card to start a call, and tap it again to hang up. Leaving the dashboard also hangs up.
+
+The visual editor covers every option. In YAML, the text form of a dashboard's settings, it looks like this:
 
 ```yaml
 type: custom:constellation-card
@@ -72,11 +74,11 @@ size: large
 | `shapes` | `true`, `false`. There are 81 shapes | `true` |
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
 
-The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate.
+The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.
 
 ## What the voice can control
 
-The voice uses Assist, Home Assistant's built-in voice assistant. It only sees the entities you have exposed to Assist, under Settings, then Voice assistants, then Expose. Home Assistant may expose new entities there automatically, so check the list.
+The voice uses Assist, Home Assistant's built-in voice assistant. It only sees the entities (the individual lights, switches, sensors and so on) that you have exposed to Assist, under Settings, then Voice assistants, then Expose. Home Assistant may expose new entities there automatically, so check the list.
 
 Anyone who can start a call can use everything exposed to Assist, whatever their own permissions, apart from what the rule below refuses. There are no per-user device permissions. By default every signed-in user can start a call. Turn on "Administrators only" to limit that. The voice can also mishear you.
 
@@ -92,15 +94,15 @@ While "Allow locks, alarms and garage doors" is off, which is the default, the v
 
 The voice can still tell you the state of anything you have exposed, including whether a door is locked.
 
-> Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for a relay, smart plug, button pusher, template, MQTT or ESPHome entity that you have wired to a door yourself. Do not expose to Assist anything that opens a door through a generic relay. If you do, anyone who can start a call can operate it, even with the option off.
+> Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for anything you have wired to a door yourself: a relay, smart plug or button pusher, a template entity (one you define with a formula), or an entity from MQTT or ESPHome, two common ways to connect home-built devices. Do not expose to Assist anything that opens a door through a generic relay. If you do, anyone who can start a call can operate it, even with the option off.
 
 The rule also does not catch these:
 
-- A garage door cover that has no device class. It counts as an ordinary cover.
+- A garage door cover that has no device class, the label that says what kind of thing it is. It counts as an ordinary cover. To fix this, open the entity's settings in Home Assistant and set "Show as" to Garage door, Gate or Door.
 - Automations that react to what the voice changes. If turning on a light starts an automation that unlocks a door, the door unlocks.
 - Helper switches, buttons, template entities and remote activities that operate a door but are not on the same device as it.
 - Tools from other integrations that wrongly say they only read.
-- Messages and media. A media player told to play an address can call a web hook on your network. A notification or announcement can be acted on by whatever receives it, such as a bot, a phone automation or a smart speaker.
+- Messages and media. A media player told to play an address can call a web hook, an address that triggers something when visited, on your network. A notification or announcement can be acted on by whatever receives it, such as a bot, a phone automation or a smart speaker.
 
 ### Refused while the option is off, even when harmless
 
@@ -109,20 +111,23 @@ The check refuses what it cannot follow. You may see this with:
 - Scripts and automations that use an action belonging to one brand or integration. Examples are Sonos snapshots, `hue.activate_scene`, Music Assistant's play action, MQTT messages, ESPHome actions, web requests and shell commands.
 - Scripts that send remote control codes, or start a conversation on a voice satellite.
 - Scripts that choose what to play when they run, or take a target or an action from a template. Templates in fields such as brightness or a message are fine.
-- Scripts that refer to something missing or renamed, and scenes that do not list their entities.
+- Scripts that refer to a script, scene, area, floor, device or label that is missing or unavailable, and scenes that do not list their entities.
 - Scripts and automations that only read a lock, alarm or garage door in a condition or trigger.
 - Room requests with no device type, such as "turn on the hallway", if the room has an exposed lock, alarm or garage door.
 - Timers named after a protected device or in an area that has one, and timers that carry a command.
 - Relay outputs of some alarm panels, Axis devices and UniFi Protect, even if one only switches a light.
-- Intent scripts, and tools from other integrations that are not marked as read-only.
+- Intent scripts, which are voice commands you write in `configuration.yaml`, and tools from other integrations that are not marked as read-only.
 
-Scripts built from the ordinary actions for lights, switches, covers, climate, media players, vacuums, helpers and notifications work.
+Scripts built from the ordinary actions for lights, switches, covers, climate, media players, vacuums, helpers and notifications work. The exception is a notifier that runs a command, sends a web request or passes the message to another system, such as the command line, REST, AWS, MQTT or KNX ones. A notify group that includes one is refused too.
 
 ## Cost and limits
 
-Calls cost money. They are paid from your OpenRouter credit for as long as they are connected, at the rates on the model's OpenRouter page. The card keeps sending audio for the whole call, also while nobody speaks. Anyone allowed to start a call spends your credit.
+Calls cost money. They are paid from your OpenRouter credit, at the rates on the model's OpenRouter page. Depending on the model, OpenRouter counts minutes, tokens or other units. Constellation assumes that a call costs money for as long as it is connected, and the card keeps sending audio for the whole call, also while nobody speaks. Anyone allowed to start a call spends your credit.
 
-OpenRouter holds $0.50 of your balance for each call and needs about $1 of balance for each call running at the same time. The hold is not a charge.
+At the time of writing, OpenRouter's [realtime documentation](https://openrouter.ai/docs/guides/overview/multimodal/realtime) says:
+
+- It holds $0.50 of your balance for each session, so each call running at the same time needs about $1 of balance. The hold is not a charge.
+- A session lasts at most 30 minutes, and ends after 5 minutes with no traffic.
 
 Three settings limit what calls can cost:
 
@@ -131,8 +136,6 @@ Three settings limit what calls can cost:
 - Daily limit: 60 minutes by default, shared by everyone. It resets at midnight in Home Assistant's time zone.
 
 A call also ends after 10 seconds without any audio from the microphone. One screen holds one call at a time, but several screens can be in calls at once, and all of them count towards the daily limit.
-
-OpenRouter has its own limits, currently 30 minutes per session and 5 idle minutes. See its [realtime documentation](https://openrouter.ai/docs/guides/overview/multimodal/realtime).
 
 ## Microphone
 
@@ -169,14 +172,17 @@ Audio goes from your browser to Home Assistant, from there to OpenRouter, and on
 A call also sends:
 
 - Your personality text.
-- With house control on, the names and areas of your exposed devices, the descriptions of what the voice can do (including your exposed scripts), and the results of what it looks up or does, such as the state of a light.
+- With house control on, the names and areas of your exposed devices, and descriptions of what the voice can do, including your exposed scripts.
+- With house control on, the results of what the voice looks up or does, such as the state of a light.
 - The name of this project and the address of this repository, so OpenRouter can tell which app is calling.
 
 What OpenRouter and the model provider keep is set by their terms and your OpenRouter account settings.
 
-Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
+Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
 
-The diagnostics download holds the Home Assistant and Constellation versions, today's seconds and your settings, including the personality text. The key is redacted. Read the file before you attach it to a bug report.
+The diagnostics download holds the Home Assistant and Constellation versions, today's seconds and your settings, including the personality text. The key is redacted.
+
+Home Assistant adds details of its own to that file: information about your system, such as the operating system, installation type and time zone, the list of your other custom integrations with their versions, Constellation's manifest and setup times, and open issues it has raised for Constellation. Read the file before you attach it to a bug report.
 
 ## Known limits
 
@@ -187,7 +193,7 @@ The diagnostics download holds the Home Assistant and Constellation versions, to
 
 ## Tested clients
 
-This version has not yet been tested with a live call.
+The integration has not yet been run in a real Home Assistant or on a live call.
 
 | Client | Status |
 | --- | --- |
@@ -217,8 +223,8 @@ This version has not yet been tested with a live call.
 | Nobody spoke for a while, so the call ended. Tap to start another. | Raise "Hang up on silence" if calls end too soon. |
 | The call minutes for today are used up. Try again tomorrow, or ask an administrator to raise the limit. | Raise "Daily limit", or wait until tomorrow. |
 | OpenRouter did not accept the saved key. An administrator has to enter a new one. | Enter a new key when Home Assistant asks for one on the integrations page. |
-| The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access in the Global data region. To replace the key, delete the integration and add it again. |
-| The OpenRouter account is out of credit. Add credit at openrouter.ai and try again. | Add credit. Keep about $1 for each call at a time. |
+| The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access, see [Requirements](#requirements). To replace the key, delete the integration and add it again. That resets every setting to its default. |
+| The OpenRouter account is out of credit. Add credit at openrouter.ai and try again. | Add credit. See [Cost and limits](#cost-and-limits). |
 | Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later. | Check the connection. OpenRouter may also be busy or down. |
 | OpenRouter ended the call. Tap to start another. | Start a new call. If it keeps happening, check the Home Assistant log. |
 | Home Assistant stopped the call. Try again in a moment. | Wait for Home Assistant or the integration to finish restarting. |
@@ -232,7 +238,7 @@ This version has not yet been tested with a live call.
 | Custom element doesn't exist: constellation-card | Reload the page. If your resources are in YAML, see [Dashboards set up in YAML](#dashboards-set-up-in-yaml). |
 | The voice says locks, alarms and garage doors are switched off | See [What the voice can control](#what-the-voice-can-control). |
 
-For anything else, open an [issue](https://github.com/ajachierno/ha-constellation/issues) and attach the diagnostics file, which you can download from the integration's page.
+For anything else, open an [issue](https://github.com/ajachierno/ha-constellation/issues). You can download the diagnostics file from the integration's page. Read it before you attach it, see [Privacy](#privacy).
 
 ## Licence
 

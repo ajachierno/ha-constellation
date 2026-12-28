@@ -2,7 +2,7 @@
 
 Like the card's sphere, but with few points spread evenly, so that it still reads
 as a sphere at 48 pixels. The seed is fixed, so every run gives the same images.
-Needs Pillow.
+Needs Pillow. The committed images were made with Pillow 13.0.0.
 
     python tools/make_icons.py
 """

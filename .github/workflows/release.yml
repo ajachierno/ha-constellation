@@ -38,24 +38,3 @@ jobs:
             echo "$changed"
             exit 1
           fi
-
-  attach:
-    needs: check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # HACS unpacks the zip inside custom_components/constellation, so the
-      # files sit at its top level.
-      - name: Zip the integration
-        working-directory: custom_components/constellation
-        run: zip -r "$RUNNER_TEMP/constellation.zip" .
-      - name: Attach the zip to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP/constellation.zip" --clobber

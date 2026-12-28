@@ -67,7 +67,9 @@ def test_readme_images_exist():
 def test_readme_links_within_itself():
     readme = _readme()
 
-    assert set(re.findall(r"\]\(#([\w-]+)\)", readme)) <= _anchors(readme)
+    linked = set(re.findall(r"\]\(#([\w-]+)\)", readme))
+    assert {"cost-and-limits", "locks-alarms-and-garage-doors"} <= linked
+    assert linked <= _anchors(readme)
 
 
 def _readme() -> str:
@@ -81,27 +83,57 @@ def test_help_text_covers_the_rest_of_a_protected_device():
     assert "same device" in text
 
 
-def test_hacs_takes_the_zip_the_release_makes():
+def test_hacs_installs_from_the_tag():
     hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
 
-    assert hacs["zip_release"] is True
-    assert hacs["filename"] == "constellation.zip"
-    # A branch has no release to take the zip from.
-    assert hacs["hide_default_branch"] is True
+    # The built card is committed, so there is no release file to wait for.
+    assert set(hacs) == {"name", "homeassistant"}
 
 
-def test_release_workflow():
-    yaml = pytest.importorskip("yaml")
+def _workflow() -> str:
     path = ROOT / ".github" / "workflows" / "release.yml"
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
 
-    # YAML 1.1 reads the key "on" as true.
-    assert workflow[True] == {"release": {"types": ["published"]}}
-    assert workflow["permissions"] == {"contents": "read"}
-    jobs = workflow["jobs"]
-    writers = [name for name, job in jobs.items() if "permissions" in job]
-    assert writers == ["attach"]
-    assert jobs["attach"]["permissions"] == {"contents": "write"}
-    assert jobs["attach"]["needs"] == "check"
-    # Packages from npm never run next to a token that can write.
-    assert "npm" not in str(jobs["attach"])
+
+def _step(name: str) -> str:
+    """The text of one step of the release workflow."""
+    steps = re.split(r"^ {6}- ", _workflow(), flags=re.M)
+    found = [step for step in steps if step.startswith(f"name: {name}\n")]
+    assert len(found) == 1, name
+    return found[0]
+
+
+def test_release_workflow_only_reads():
+    workflow = _workflow()
+
+    assert "on:\n  release:\n    types: [published]\n" in workflow
+    assert "permissions:\n  contents: read\n" in workflow
+    assert workflow.count("permissions:") == 1
+    assert "write" not in workflow
+    # Nothing that would let a failed or skipped check pass.
+    assert "continue-on-error" not in workflow
+    assert not re.search(r"^\s*(- )?if:", workflow, flags=re.M)
+
+
+def test_release_workflow_checks_the_tag():
+    step = _step("Check the tag against the manifest")
+
+    assert "TAG: ${{ github.event.release.tag_name }}" in step
+    assert "jq -r .version custom_components/constellation/manifest.json" in step
+    assert re.search(
+        r'if \[ "\$\{TAG#v\}" != "\$version" \]; then[^\n]*\n.*\n\s*exit 1', step
+    )
+
+
+def test_release_workflow_checks_the_built_card():
+    build = "- run: npm run build\n        working-directory: card\n"
+    step = _step("Check that the committed card is the one this source builds")
+
+    workflow = _workflow()
+    assert "- run: npm ci\n        working-directory: card\n" in workflow
+    assert workflow.index("npm ci") < workflow.index(build) < workflow.index(step)
+    assert "git status --porcelain -- custom_components/constellation/frontend/" in step
+    assert re.search(r'if \[ -n "\$changed" \]; then(\n.*){2}\n\s*exit 1', step)
