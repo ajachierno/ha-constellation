@@ -1,6 +1,11 @@
 {
   "domain": "constellation",
   "name": "Constellation",
+  "after_dependencies": [
+    "automation",
+    "notify",
+    "script"
+  ],
   "codeowners": [
     "@ajachierno"
   ],

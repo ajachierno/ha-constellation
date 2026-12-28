@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.components import automation, script
+from homeassistant.components.notify.legacy import NOTIFY_SERVICES
 from homeassistant.components.script.llm import ScriptTool
 from homeassistant.const import (
     ATTR_AREA_ID,
@@ -44,16 +45,18 @@ _LOGGER = logging.getLogger(__name__)
 PROTECTED_DOMAINS = {"lock", "alarm_control_panel"}
 PROTECTED_COVER_CLASSES = {"garage", "gate", "door"}
 REFUSAL = "Locks, alarms and garage doors are switched off for voice control."
+# For a call that is wrong or that the guard failed on, so the model doesn't
+# blame a lock for its own mistake. Nothing runs in this case either.
+UNCHECKED = "This request could not be checked, so it was not run."
 
 # The assistant whose exposed entities a call may use.
 ASSISTANT = "conversation"
 
-# The Assist API prefixes tool names with the integration that provides them.
+# Home Assistant's own tools that only read, and the module each has to come
+# from. Another integration can give its tool the same name.
 READ_ONLY_TOOLS = {
-    "GetLiveContext",
-    "GetDateTime",
-    "homeassistant__GetLiveContext",
-    "llm__GetDateTime",
+    "homeassistant__GetLiveContext": "homeassistant.components.homeassistant.llm",
+    "llm__GetDateTime": "homeassistant.components.llm.llm",
 }
 TARGET_ARGS = {"name", "area", "floor", "domain", "device_class"}
 
@@ -117,18 +120,81 @@ UNTARGETED_TOOLS = {
 # What a timer says to Home Assistant when it ends, such as "unlock the door".
 TIMER_COMMAND = "conversation_command"
 
-# Actions that hand over to something Home Assistant can't see into: code,
-# commands, raw messages, or an assistant that takes instructions in words.
+# Media types that some smart speakers take as an instruction to their own
+# assistant: the Alexa Media Player integration runs "custom" as a spoken
+# sentence, and the others start something made in the Alexa app.
+MEDIA_TYPE = "media_content_type"
+RELAY_MEDIA_TYPES = {"custom", "routine", "sequence", "skill"}
+
+# Actions that hand over to something Home Assistant can't see into. The names
+# come from going through the actions of every integration in 2026.10.4.
 OPAQUE_ACTION_DOMAINS = {
-    "ai_task",
-    "conversation",
-    "google_assistant_sdk",
-    "hassio",
-    "mqtt",
-    "pyscript",
-    "python_script",
-    "rest_command",
-    "shell_command",
+    # Words for another assistant, which may control the doors itself.
+    "ai_task",  # Instructions for a model, which may have tools.
+    "alexa_devices",  # Sends text to Alexa as if it was spoken.
+    "conversation",  # Runs a sentence, such as "unlock the door".
+    "google_assistant_sdk",  # Sends text to Google Assistant.
+    "ifttt",  # Starts any applet in the cloud.
+    # Code, commands and web requests.
+    "androidtv",  # Runs any adb shell command.
+    "browser",  # Opens any address.
+    "downloader",  # Requests any address, with any headers.
+    "esphome",  # Runs actions the owner wrote on the device.
+    "fully_kiosk",  # Opens any address or app on a tablet.
+    "hassio",  # Sends input to add-ons, and restores backups.
+    "joaoapps_join",  # Sends commands to a phone.
+    "kiosker",  # Opens any address on a tablet.
+    "kodi",  # Calls any method, including running add-ons.
+    "pyscript",  # Runs the owner's Python code.
+    "python_script",  # Runs the owner's Python code.
+    "rest_command",  # Sends any web request.
+    "shell_command",  # Runs any command.
+    "squeezebox",  # Calls any server command, including plugins.
+    "system_bridge",  # Runs commands and presses keys on a computer.
+    "webostv",  # Sends any command to a TV.
+    # Raw messages to a hub or a bus, where a door is only a number.
+    "ads",  # Writes any variable in a controller.
+    "deconz",  # Writes any field in the gateway.
+    "homematic",  # Writes any device value.
+    "homeworks",  # Sends raw commands.
+    "ihc",  # Writes any resource in the controller.
+    "insteon",  # Triggers scenes by number.
+    "isy994",  # Sends raw node commands.
+    "knx",  # Writes to any group address.
+    "lcn",  # Sends raw commands and switches relays.
+    "modbus",  # Writes any register or coil.
+    "mqtt",  # Publishes to any topic.
+    "pilight",  # Sends raw radio codes.
+    "rflink",  # Sends raw radio codes.
+    "rfxtrx",  # Sends raw radio codes.
+    "zha",  # Writes any attribute and sends any command.
+    "zwave_js",  # Writes any value and calls any method.
+    # Alarm and lock systems with actions that don't name the lock or panel.
+    "abode",  # Changes settings and starts automations of the alarm.
+    "envisalink",  # Switches outputs of the alarm panel.
+    "ness_alarm",  # Switches outputs of the alarm panel.
+    "simplisafe",  # Sets PIN codes.
+    "surepetcare",  # Locks and unlocks pet doors.
+    "switchbot",  # Adds codes to a lock's keypad.
+    "unifi_access",  # Sets how long a door stays unlocked.
+}
+# The same for single actions, where the rest of the domain is fine.
+OPAQUE_ACTIONS = {
+    # Hands the talking to another assistant, with instructions of its own.
+    "assist_satellite.start_conversation",
+    # Some gates open when their number is called.
+    "fritz.dial",
+    # Sends infrared or radio codes, which also open garage doors.
+    "remote.send_command",
+}
+# What can be behind notify.<name> that does more than deliver a message.
+OPAQUE_NOTIFIERS = {
+    "command_line",  # Runs a command with the message as its input.
+    "google_assistant_sdk",  # Speaks to Google Assistant.
+    "homematic",  # Writes a device value.
+    "joaoapps_join",  # Sends commands to a phone.
+    "llamalab_automate",  # Starts a flow on a phone.
+    "rest",  # Sends a web request.
 }
 
 # Domains whose actions only ever act on entities of that same domain.
@@ -189,20 +255,32 @@ class _CannotWorkOutError(Exception):
     """What something refers to can't be fully worked out."""
 
 
+class _NothingToMatchError(Exception):
+    """The arguments of a call don't say what it is for."""
+
+
 @dataclass
 class _References:
-    """Everything a script or automation refers to."""
+    """What one step refers to, or a whole script or automation."""
 
     entity_ids: set[str] = field(default_factory=set)
     device_ids: set[str] = field(default_factory=set)
     area_ids: set[str] = field(default_factory=set)
     floor_ids: set[str] = field(default_factory=set)
     label_ids: set[str] = field(default_factory=set)
+    # Set if only entities of this domain are touched in the places and devices.
+    domain: str | None = None
 
     def add(self, target_field: str, ids: Iterable[str]) -> None:
         """Add ids found in one of the target fields."""
         # Every target field has a set named after it: entity_id, entity_ids.
         getattr(self, f"{target_field}s").update(ids)
+
+    def discard(self, other: _References) -> None:
+        """Drop everything that the other one refers to as well."""
+        for target_field in TARGET_FIELDS:
+            name = f"{target_field}s"
+            getattr(self, name).difference_update(getattr(other, name))
 
 
 @callback
@@ -256,6 +334,9 @@ async def refusal_for(
 ) -> str | None:
     """Return why this tool call is refused, or None if it may run.
 
+    REFUSAL means it reaches a protected device, or that this can't be ruled
+    out. UNCHECKED means the call itself is wrong, or the check failed.
+
     Only for use while the owner has not allowed protected devices. Never
     raises: a call that can't be checked is refused.
     """
@@ -267,7 +348,7 @@ async def refusal_for(
             type(err).__name__,
             getattr(tool, "name", "an unnamed tool"),
         )
-        return REFUSAL
+        return UNCHECKED
 
 
 def _is_allowed(
@@ -298,8 +379,14 @@ def _is_allowed(
             # name of an intent that Home Assistant marks as read-only.
             return False
 
-    if tool.name in READ_ONLY_TOOLS or tool.annotations.read_only is True:
-        # Telling whether the door is locked doesn't operate it.
+    if (
+        READ_ONLY_TOOLS.get(tool.name) == _module(tool)
+        or tool.annotations.read_only is True
+    ):
+        # Telling whether the door is locked doesn't operate it. The annotation
+        # is taken at its word: it is set in the code of an integration the
+        # owner installed, which could reach the lock without any tool. The
+        # model has no say in it. A name proves less, so that needs the module.
         return True
 
     # Home Assistant drops blank values before it matches, so do the same.
@@ -309,7 +396,7 @@ def _is_allowed(
         if not intent.is_blank_slot_value(value)
     }
     if _is_untargeted(tool, handler):
-        if TIMER_COMMAND in args:
+        if TIMER_COMMAND in args or _is_relay_type(args.get(MEDIA_TYPE)):
             return False
         if not TARGET_ARGS & args.keys():
             return True
@@ -320,8 +407,10 @@ def _is_allowed(
     else:
         return False
 
-    if constraints is None or not constraints.has_constraints:
+    if constraints is None:
         return False
+    if not constraints.has_constraints:
+        raise _NothingToMatchError
     result = intent.async_match_targets(hass, constraints)
     # No match is fine: the call fails in Home Assistant for the same reason,
     # and the model gets to hear why.
@@ -350,6 +439,10 @@ def _is_untargeted(tool: llm.Tool, handler: intent.IntentHandler | None) -> bool
     if handler is not None:
         return UNTARGETED_INTENTS.get(handler.intent_type) == _module(handler)
     return UNTARGETED_TOOLS.get(tool.name) == _module(tool)
+
+
+def _is_relay_type(media_type: Any) -> bool:
+    return str(media_type).strip().lower() in RELAY_MEDIA_TYPES
 
 
 def _tool_scripts(hass: HomeAssistant, tool: ScriptTool) -> set[str]:
@@ -527,8 +620,10 @@ def _referenced_by_actions(hass: HomeAssistant, entity_id: str) -> set[str]:
     # reading the actions.
     if entity_id.startswith("script."):
         entity = hass.data[script.DOMAIN].get_entity(entity_id)
+        if entity is None:
+            raise _CannotWorkOutError
         actions = entity.script.sequence
-        references = _References(
+        listed = _References(
             entity_ids=set(script.entities_in_script(hass, entity_id)),
             device_ids=set(script.devices_in_script(hass, entity_id)),
             area_ids=set(script.areas_in_script(hass, entity_id)),
@@ -537,8 +632,10 @@ def _referenced_by_actions(hass: HomeAssistant, entity_id: str) -> set[str]:
         )
     else:
         entity = hass.data[automation.DATA_COMPONENT].get_entity(entity_id)
+        if entity is None:
+            raise _CannotWorkOutError
         actions = entity.action_script.sequence
-        references = _References(
+        listed = _References(
             entity_ids=set(automation.entities_in_automation(hass, entity_id)),
             device_ids=set(automation.devices_in_automation(hass, entity_id)),
             area_ids=set(automation.areas_in_automation(hass, entity_id)),
@@ -547,18 +644,27 @@ def _referenced_by_actions(hass: HomeAssistant, entity_id: str) -> set[str]:
         )
     # These lists hold a comma-separated string or "all" as one item. Reading
     # the actions takes both apart, and knows which domain "all" is limited to.
-    references.entity_ids = {
-        item for entity in references.entity_ids for item in _split_ids(entity)
+    listed.entity_ids = {
+        item for entity in listed.entity_ids for item in _split_ids(entity)
     } - {ENTITY_MATCH_ALL}
 
+    entity_ids: set[str] = set()
     for step in _steps(actions):
-        _read_step(hass, step, references)
-    return _expand(hass, references)
+        references = _read_step(hass, step)
+        entity_ids |= _expand(hass, references)
+        # The lists don't say which action a place belongs to, so what is left
+        # in them at the end counts for every domain.
+        listed.discard(references)
+    return entity_ids | _expand(hass, listed)
 
 
 def _expand(hass: HomeAssistant, references: _References) -> set[str]:
-    """Return every entity the references stand for."""
-    entity_ids = _resolve_entities(hass, references.entity_ids)
+    """Return every entity the references stand for.
+
+    An action such as light.turn_on only touches the lights in an area or on a
+    device. Entities that are named themselves always count.
+    """
+    entity_ids: set[str] = set()
     selected = async_extract_referenced_entity_ids(
         hass,
         TargetSelection(
@@ -601,7 +707,13 @@ def _expand(hass: HomeAssistant, references: _References) -> set[str]:
         entity_ids |= {
             entry.entity_id for entry in er.async_entries_for_label(registry, label_id)
         }
-    return entity_ids
+    if references.domain:
+        entity_ids = {
+            entity_id
+            for entity_id in entity_ids
+            if entity_id.partition(".")[0] == references.domain
+        }
+    return entity_ids | _resolve_entities(hass, references.entity_ids)
 
 
 # Reading the actions of a script or automation
@@ -613,7 +725,7 @@ def _steps(sequence: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     Disabled steps count too: a template can switch them on.
     """
     for step in sequence:
-        kind = cv.determine_script_action(step)
+        kind = _step_kind(step)
         if kind == cv.SCRIPT_ACTION_CHOOSE:
             for choice in step["choose"]:
                 yield from _steps(choice["sequence"])
@@ -632,31 +744,46 @@ def _steps(sequence: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
             yield step
 
 
-def _read_step(
-    hass: HomeAssistant, step: dict[str, Any], references: _References
-) -> None:
-    """Add what one step refers to."""
-    kind = cv.determine_script_action(step)
+def _step_kind(step: dict[str, Any]) -> str:
+    try:
+        return cv.determine_script_action(step)
+    except ValueError as err:
+        raise _CannotWorkOutError from err
+
+
+def _read_step(hass: HomeAssistant, step: dict[str, Any]) -> _References:
+    """Return what one step refers to."""
+    kind = _step_kind(step)
     if kind == cv.SCRIPT_ACTION_CALL_SERVICE:
-        _read_action(hass, step, references)
-    elif kind == cv.SCRIPT_ACTION_DEVICE_AUTOMATION:
-        _read_fields(hass, step, str(step.get("domain")), references)
+        return _read_action(hass, step)
+    references = _References()
+    if kind == cv.SCRIPT_ACTION_DEVICE_AUTOMATION:
+        domain = str(step.get("domain"))
+        if domain in OPAQUE_ACTION_DOMAINS:
+            raise _CannotWorkOutError
+        _read_fields(hass, step, domain, references)
     elif kind == cv.SCRIPT_ACTION_ACTIVATE_SCENE:
         references.entity_ids.add(step["scene"])
     elif kind not in PASSIVE_STEPS:
         raise _CannotWorkOutError
+    return references
 
 
-def _read_action(
-    hass: HomeAssistant, step: dict[str, Any], references: _References
-) -> None:
-    """Add what a step that calls an action refers to."""
+def _read_action(hass: HomeAssistant, step: dict[str, Any]) -> _References:
+    """Return what a step that calls an action refers to."""
     name = step.get("action") or step.get("service") or step.get("service_template")
     if not isinstance(name, str) or is_template_string(name):
         raise _CannotWorkOutError
-    domain, _, action = name.strip().lower().partition(".")
-    if domain in PROTECTED_DOMAINS or domain in OPAQUE_ACTION_DOMAINS:
+    name = name.strip().lower()
+    domain, _, action = name.partition(".")
+    if (
+        domain in PROTECTED_DOMAINS
+        or domain in OPAQUE_ACTION_DOMAINS
+        or name in OPAQUE_ACTIONS
+        or (domain == "notify" and _is_opaque_notifier(hass, action))
+    ):
         raise _CannotWorkOutError
+    references = _References(domain=domain if domain in ENTITY_DOMAINS else None)
     if domain == script.DOMAIN and action not in SCRIPT_ACTIONS:
         references.entity_ids.add(_script_entity_id(hass, action))
 
@@ -672,9 +799,38 @@ def _read_action(
         if not isinstance(part, dict):
             # A template for the whole part can name any entity.
             raise _CannotWorkOutError
+        if domain not in UNDERSTOOD_ACTION_DOMAINS and _has_template(part):
+            # The model may be able to fill it in, and there's no telling what
+            # the action does with it.
+            raise _CannotWorkOutError
         has_target |= _read_fields(hass, part, domain, references)
     if not has_target and domain not in UNDERSTOOD_ACTION_DOMAINS:
         raise _CannotWorkOutError
+    return references
+
+
+def _is_opaque_notifier(
+    hass: HomeAssistant, action: str, seen: frozenset[str] = frozenset()
+) -> bool:
+    """Return True if notify.<action> does more than deliver a message."""
+    if action in seen:
+        return False
+    seen |= {action}
+    for platform, notifiers in hass.data.get(NOTIFY_SERVICES, {}).items():
+        for notifier in notifiers:
+            if (
+                action != notifier._service_name
+                and action not in notifier.registered_targets
+            ):
+                continue
+            if platform in OPAQUE_NOTIFIERS:
+                return True
+            if platform == "group" and any(
+                _is_opaque_notifier(hass, member["action"], seen)
+                for member in notifier.entities
+            ):
+                return True
+    return False
 
 
 def _read_fields(
@@ -690,6 +846,8 @@ def _read_fields(
             if _has_template(key):
                 raise _CannotWorkOutError
             if key in TARGET_FIELDS | ENTITY_LIST_FIELDS and _has_template(item):
+                raise _CannotWorkOutError
+            if key == MEDIA_TYPE and (_has_template(item) or _is_relay_type(item)):
                 raise _CannotWorkOutError
             if key in TARGET_FIELDS:
                 ids = _target_ids(hass, key, item, domain)

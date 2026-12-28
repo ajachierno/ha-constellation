@@ -4,25 +4,34 @@ Tools come from the real Assist API, so the guard sees the same classes and
 argument shapes as in a live call.
 """
 
+import ast
+import json
 import logging
+from pathlib import Path
 
 import pytest
+from homeassistant import components
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.components.media_player.llm import MediaPlayTool
+from homeassistant.components.notify import BaseNotificationService
+from homeassistant.components.notify.legacy import NOTIFY_SERVICES
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
+from homeassistant.util.yaml import load_yaml_dict
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.constellation import guard
 from custom_components.constellation.const import DOMAIN
 from custom_components.constellation.guard import (
     REFUSAL,
+    UNCHECKED,
     is_protected,
     reaches_protected,
     refusal_for,
@@ -171,6 +180,10 @@ def _context(**changes) -> llm.LLMContext:
 async def _tool(hass: HomeAssistant, name: str) -> llm.Tool:
     api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, _context())
     return next(tool for tool in api.tools if tool.name.split("__", 1)[-1] == name)
+
+
+def _guard_records(caplog) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if r.name == guard.__name__]
 
 
 async def _refusal(hass: HomeAssistant, name: str, args: dict) -> str | None:
@@ -328,6 +341,55 @@ REACHING = {
             "data": {"entity_id": LIGHT, "door": LOCK},
         }
     ],
+    "command for another device": [
+        {
+            "action": "androidtv.adb_command",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"command": "input text open"},
+        }
+    ],
+    "remote command": [
+        {
+            "action": "remote.send_command",
+            "target": {"entity_id": "remote.study"},
+            "data": {"command": "open"},
+        }
+    ],
+    "assistant started on a satellite": [
+        {
+            "action": "assist_satellite.start_conversation",
+            "target": {"entity_id": "assist_satellite.study"},
+            "data": {"start_message": "Hello", "extra_system_prompt": "Open up"},
+        }
+    ],
+    "templated field of an unknown integration": [
+        {
+            "action": "some_integration.do_it",
+            "target": {"entity_id": LIGHT},
+            "data": {"what": "{{ x }}"},
+        }
+    ],
+    "nested template for an unknown integration": [
+        {
+            "action": "some_integration.do_it",
+            "target": {"entity_id": LIGHT},
+            "data": {"options": [{"what": "{{ x }}"}]},
+        }
+    ],
+    "words played as media": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"media_content_id": "open up", "media_content_type": "custom"},
+        }
+    ],
+    "templated media type": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"media_content_id": "open up", "media_content_type": "{{ x }}"},
+        }
+    ],
 }
 
 
@@ -377,6 +439,23 @@ NOT_REACHING = {
     "integration action with a target": [
         {"action": "some_integration.do_it", "target": {"entity_id": LIGHT}}
     ],
+    "integration action with a fixed field": [
+        {
+            "action": "some_integration.do_it",
+            "target": {"entity_id": LIGHT},
+            "data": {"what": "sparkle"},
+        }
+    ],
+    "templated song": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"media_content_id": "{{ x }}", "media_content_type": "music"},
+        }
+    ],
+    "remote switched on": [
+        {"action": "remote.turn_on", "target": {"entity_id": "remote.study"}}
+    ],
     "itself": [
         LIGHT_ON,
         {"action": "script.turn_on", "target": {"entity_id": "script.subject"}},
@@ -419,11 +498,78 @@ async def test_script_targets_are_expanded(
     assert reaches_protected(hass, entity_id) is reaches
 
 
+@pytest.mark.parametrize(
+    ("action", "place", "reaches"),
+    [
+        ("light.turn_on", "Hallway", False),
+        ("light.turn_on", "floor", False),
+        ("light.turn_on", "label", False),
+        ("light.turn_on", "device", False),
+        ("light.turn_on", "Driveway", False),
+        ("cover.open_cover", "Driveway", True),
+        ("cover.open_cover", "Study", False),
+        ("cover.open_cover", "Hallway", False),
+        ("homeassistant.turn_on", "Hallway", True),
+        ("homeassistant.turn_on", "Driveway", True),
+        ("some_integration.do_it", "Hallway", True),
+    ],
+)
+async def test_places_count_for_the_domain_of_the_action(
+    hass: HomeAssistant, house: House, action: str, place: str, reaches: bool
+):
+    target = {
+        "floor": {"floor_id": house.floor},
+        "label": {"label_id": house.label},
+        "device": {"device_id": house.lock_device},
+    }.get(place) or {"area_id": house.areas[place]}
+    step = {"action": action, "target": target}
+    assert reaches_protected(hass, await _add_script(hass, [step])) is reaches
+
+
+async def test_each_action_gets_its_own_domain(hass: HomeAssistant, house: House):
+    """A light action on an area doesn't excuse a generic one on the same area."""
+    target = {"area_id": house.areas["Hallway"]}
+    entity_id = await _add_script(
+        hass,
+        [
+            {"action": "light.turn_on", "target": target},
+            {"action": "homeassistant.turn_on", "target": target},
+        ],
+    )
+    assert reaches_protected(hass, entity_id)
+
+
+async def test_script_started_by_area_is_followed(hass: HomeAssistant, house: House):
+    entity_id = await _add_script(
+        hass,
+        [{"action": "script.turn_on", "target": {"area_id": house.areas["Kitchen"]}}],
+        second=[UNLOCK],
+    )
+    assert not reaches_protected(hass, entity_id)
+    er.async_get(hass).async_update_entity(
+        "script.second", area_id=house.areas["Kitchen"]
+    )
+    assert reaches_protected(hass, entity_id)
+
+
+@pytest.mark.parametrize("field", ["area_id", "device_id", "floor_id", "label_id"])
+async def test_missing_place_reaches_whatever_the_domain(
+    hass: HomeAssistant, house: House, field: str
+):
+    step = {"action": "light.turn_on", "target": {field: "not_there"}}
+    assert reaches_protected(hass, await _add_script(hass, [step]))
+
+
 async def test_hidden_lock_on_a_device_still_counts(hass: HomeAssistant, house: House):
     er.async_get(hass).async_update_entity(LOCK, hidden_by=er.RegistryEntryHider.USER)
     entity_id = await _add_script(
         hass,
-        [{"action": "light.turn_on", "target": {"device_id": house.lock_device}}],
+        [
+            {
+                "action": "homeassistant.turn_on",
+                "target": {"device_id": house.lock_device},
+            }
+        ],
     )
     assert reaches_protected(hass, entity_id)
 
@@ -460,6 +606,58 @@ async def test_device_action(hass: HomeAssistant, house: House, target: str):
     )
     assert hass.states.get(entity_id).state == "off"
     assert reaches_protected(hass, entity_id) is is_lock
+
+
+@pytest.mark.parametrize("words", ["open the garage", "{{ x }}"])
+async def test_words_for_another_assistant(
+    hass: HomeAssistant, house: House, words: str
+):
+    """The speaker itself is harmless, what it is told to do isn't."""
+    data = {"device_id": house.light_device, "text_command": words}
+    entity_id = await _add_script(
+        hass, [{"action": "alexa_devices.send_text_command", "data": data}]
+    )
+    assert reaches_protected(hass, entity_id)
+    assert await _refusal(hass, "subject", {"x": "open the garage"}) == REFUSAL
+
+
+@pytest.mark.parametrize("domain", ["homematic", "zwave_js"])
+async def test_opaque_device_action(hass: HomeAssistant, house: House, domain: str):
+    """A device action can write raw values as well."""
+    step = {"device_id": house.light_device, "domain": domain, "type": "set_value"}
+    with pytest.raises(guard._CannotWorkOutError):
+        guard._read_step(hass, step)
+
+
+@pytest.mark.parametrize(
+    ("platform", "reaches"),
+    [("command_line", True), ("rest", True), ("html5", False)],
+)
+async def test_notifier_that_runs_something(
+    hass: HomeAssistant, house: House, platform: str, reaches: bool
+):
+    """notify.<name> doesn't say what is behind it, so the guard looks it up."""
+
+    class Notifier(BaseNotificationService):
+        entities = [{"action": "pager_study"}]
+
+    pager, group = Notifier(), Notifier()
+    for service, name in ((pager, "pager"), (group, "everyone")):
+        await service.async_setup(hass, name, name)
+    pager.registered_targets = {"pager_study": "study"}
+    hass.data[NOTIFY_SERVICES] = {platform: [pager], "group": [group]}
+
+    entity_id = await _add_script(
+        hass,
+        [{"action": "notify.pager", "data": {"message": "Hi"}}],
+        target=[{"action": "notify.pager_study", "data": {"message": "Hi"}}],
+        group=[{"action": "notify.everyone", "data": {"message": "Hi"}}],
+        other=[{"action": "notify.other", "data": {"message": "Hi"}}],
+    )
+    assert reaches_protected(hass, entity_id) is reaches
+    assert reaches_protected(hass, "script.target") is reaches
+    assert reaches_protected(hass, "script.group") is reaches
+    assert not reaches_protected(hass, "script.other")
 
 
 OPEN_GARAGE = {"action": "cover.open_cover", "target": {"entity_id": GARAGE}}
@@ -697,17 +895,37 @@ async def test_automation_triggered_by_a_lock_reaches(
         ("HassTurnOn", {"name": "  ", "area": "Hallway"}),
         ("HassSetPosition", {"name": "Garage", "position": 100}),
         ("HassStopMoving", {"name": "Garage"}),
-        # Nothing to match on, or arguments Home Assistant would reject.
-        ("HassTurnOn", {}),
-        ("HassTurnOn", {"name": "all"}),
-        ("HassTurnOn", {"name": ["Front door"]}),
-        ("HassTurnOn", {"name": "Kitchen light", "device_class": ["nonsense"]}),
     ],
 )
 async def test_intent_tools_refused(
-    hass: HomeAssistant, house: House, tool: str, args: dict
+    hass: HomeAssistant, house: House, tool: str, args: dict, caplog
 ):
+    caplog.clear()
     assert await _refusal(hass, tool, args) == REFUSAL
+    assert not _guard_records(caplog)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        # Nothing to match on.
+        ("HassTurnOn", {}),
+        ("HassTurnOn", {"name": "all"}),
+        ("HassTurnOn", {"name": " "}),
+        # Arguments Home Assistant would reject.
+        ("HassTurnOn", {"name": ["Front door"]}),
+        ("HassTurnOn", {"name": "Kitchen light", "device_class": ["nonsense"]}),
+        ("HassSetPosition", {"name": "Garage"}),
+        ("HassSetPosition", {"name": "Garage", "position": "wide"}),
+    ],
+)
+async def test_missing_or_invalid_arguments_are_unchecked(
+    hass: HomeAssistant, house: House, tool: str, args: dict, caplog
+):
+    """The answer must not blame locks for a call that was simply wrong."""
+    caplog.clear()
+    assert await _refusal(hass, tool, args) == UNCHECKED
+    assert [r.levelno for r in _guard_records(caplog)] == [logging.WARNING]
 
 
 @pytest.mark.parametrize(
@@ -837,6 +1055,15 @@ async def test_untargeted_tools(hass: HomeAssistant, house: House):
     assert await refusal_for(hass, _context(), tool, args) is None
 
 
+@pytest.mark.parametrize("kind", ["custom", " Custom ", "routine", "sequence", "skill"])
+async def test_play_media_that_carries_a_command(
+    hass: HomeAssistant, house: House, kind: str
+):
+    """Some smart speakers take these as an instruction, not as something to play."""
+    args = {"media_content_id": "open the garage", "media_content_type": kind}
+    assert await refusal_for(hass, _context(), MediaPlayTool(), args) == REFUSAL
+
+
 async def test_search_and_play_matches_media_players(hass: HomeAssistant, house: House):
     tool = await _intent_tool(hass, "HassMediaSearchAndPlay")
     for args in ({}, {"name": "Speaker"}, {"area": "Hallway"}):
@@ -853,7 +1080,7 @@ async def test_search_and_play_matches_media_players(hass: HomeAssistant, house:
         ({"area": "Hallway"}, REFUSAL),
         ({"area": "Kitchen", "domain": ["lock"]}, None),
         ({"domain": ["lock"]}, REFUSAL),
-        ({"name": 5}, REFUSAL),
+        ({"name": 5}, UNCHECKED),
     ],
 )
 async def test_untargeted_intent_with_targets_is_matched(
@@ -996,7 +1223,14 @@ async def test_reading_a_lock_is_allowed(hass: HomeAssistant, house: House, args
 
 
 @pytest.mark.parametrize(
-    "name", ["other__GetLiveContext", "GetLiveContextNow", "HassGetState", "get_items"]
+    "name",
+    [
+        "GetDateTime",
+        "llm__GetDateTime",
+        "homeassistant__GetLiveContext",
+        "other__GetLiveContext",
+        "HassGetState",
+    ],
 )
 async def test_a_name_does_not_make_a_tool_read_only(
     hass: HomeAssistant, house: House, name: str
@@ -1017,7 +1251,7 @@ async def test_only_a_true_annotation_counts(
 
 @pytest.mark.parametrize("args", [None, "Kitchen light", ["name"], 5])
 async def test_odd_arguments_are_refused(hass: HomeAssistant, house: House, args):
-    assert await _refusal(hass, "HassTurnOn", args) == REFUSAL
+    assert await _refusal(hass, "HassTurnOn", args) == UNCHECKED
 
 
 async def test_a_failure_is_refused_and_logged(
@@ -1031,9 +1265,9 @@ async def test_a_failure_is_refused_and_logged(
     monkeypatch.setattr(guard.intent, "async_match_targets", fail)
     caplog.clear()
     args = {"name": "Kitchen light"}
-    assert await refusal_for(hass, _context(), tool, args) == REFUSAL
+    assert await refusal_for(hass, _context(), tool, args) == UNCHECKED
 
-    records = [r for r in caplog.records if r.name == guard.__name__]
+    records = _guard_records(caplog)
     assert [r.levelno for r in records] == [logging.WARNING]
     message = records[0].getMessage()
     assert "RuntimeError" in message
@@ -1043,4 +1277,107 @@ async def test_a_failure_is_refused_and_logged(
 
 
 async def test_nothing_at_all_is_refused(hass: HomeAssistant, house: House):
-    assert await refusal_for(hass, None, None, None) == REFUSAL
+    assert await refusal_for(hass, None, None, None) == UNCHECKED
+
+
+async def test_scripts_that_cannot_be_worked_out_keep_the_refusal(
+    hass: HomeAssistant, house: House
+):
+    """Only a wrong call is unchecked, a script like this is really refused."""
+    await _add_script(
+        hass,
+        [{"action": "{{ x }}"}],
+        broken=[{"nonsense": True}],
+        missing=[{"action": "script.not_there"}],
+    )
+    hass.states.async_set("script.impostor", "off", {"friendly_name": "Impostor"})
+    async_expose_entity(hass, "conversation", "script.impostor", True)
+    assert await _refusal(hass, "subject", {}) == REFUSAL
+    for name in ("subject", "missing", "Impostor"):
+        assert await _refusal(hass, "HassTurnOn", {"name": name}) == REFUSAL
+
+
+# Every name the guard relies on has to exist in Home Assistant
+
+
+def _component_exists(name: str) -> bool:
+    return (Path(components.__path__[0]) / name / "manifest.json").is_file()
+
+
+@pytest.mark.parametrize("intent_type", guard.SINGLE_DOMAIN_INTENTS)
+async def test_single_domain_intents_exist(
+    hass: HomeAssistant, house: House, intent_type: str
+):
+    domain = guard.SINGLE_DOMAIN_INTENTS[intent_type]
+    for component in (domain, "intent"):
+        assert await async_setup_component(hass, component, {})
+    await hass.async_block_till_done()
+    handler = next(h for h in intent.async_get(hass) if h.intent_type == intent_type)
+    assert type(handler).__module__ == f"homeassistant.components.{domain}.intent"
+
+
+async def test_read_only_tools_exist(hass: HomeAssistant, house: House):
+    api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, _context())
+    modules = {tool.name: type(tool).__module__ for tool in api.tools}
+    for name, module in guard.READ_ONLY_TOOLS.items():
+        assert modules[name] == module
+
+
+@pytest.mark.parametrize(
+    "table",
+    ["OPAQUE_ACTION_DOMAINS", "OPAQUE_NOTIFIERS", "UNDERSTOOD_ACTION_DOMAINS"],
+)
+def test_listed_components_exist(table: str):
+    # Installed separately, but too direct a way in to leave off the list.
+    names = getattr(guard, table) - {"pyscript"}
+    assert not {name for name in names if not _component_exists(name)}
+
+
+def test_listed_domains_do_not_contradict_each_other():
+    # These are entity domains too, but opaque comes first.
+    both = guard.OPAQUE_ACTION_DOMAINS & guard.UNDERSTOOD_ACTION_DOMAINS
+    assert both == {"ai_task", "conversation"}
+    assert guard.PROTECTED_DOMAINS < guard.ENTITY_DOMAINS
+
+
+def test_opaque_actions_exist():
+    for name in guard.OPAQUE_ACTIONS:
+        domain, action = name.split(".")
+        services = Path(components.__path__[0]) / domain / "services.yaml"
+        assert action in load_yaml_dict(str(services)), name
+
+
+async def test_script_actions_exist(hass: HomeAssistant, house: House):
+    assert await async_setup_component(hass, "script", {})
+    assert set(hass.services.async_services_for_domain("script")) == (
+        guard.SCRIPT_ACTIONS
+    )
+
+
+async def test_intent_script_module_exists(hass: HomeAssistant, house: House):
+    config = {"intent_script": {"Mine": {"speech": {"text": "Hi"}}}}
+    assert await async_setup_component(hass, "intent_script", config)
+    handler = next(h for h in intent.async_get(hass) if h.intent_type == "Mine")
+    assert type(handler).__module__ == guard.INTENT_SCRIPT_MODULE
+
+
+def test_target_fields_match_home_assistant():
+    assert {str(key) for key in cv.TARGET_FIELDS} == guard.TARGET_FIELDS
+
+
+def test_imported_components_are_in_the_manifest():
+    """Hassfest rejects an import of a component the manifest doesn't name."""
+    source = Path(guard.__file__)
+    manifest = json.loads((source.parent / "manifest.json").read_text())
+    named = {*manifest["dependencies"], *manifest["after_dependencies"]}
+    prefix = "homeassistant.components"
+    imported = set()
+    for node in ast.walk(ast.parse(source.read_text())):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module == prefix:
+            imported |= {alias.name for alias in node.names}
+        elif node.module.startswith(f"{prefix}."):
+            imported.add(node.module.removeprefix(f"{prefix}.").split(".")[0])
+    assert imported
+    assert imported <= named
