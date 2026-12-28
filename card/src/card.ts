@@ -1,28 +1,11 @@
 /** The dashboard card: the sphere as a button, a line that says where the call is, and the settings for both. */
 import type { CallPhase } from './callphase';
 import { reasonOf, startCall, unavailableReason, type HomeAssistant } from './client';
+import { checkConfig, configForm, SIZES, type CardConfig } from './config';
 import { createOrb, type Look, type Orb, type RGB } from './core';
-import { VOLUMES, type Volume } from './sfx';
 import { createSounds } from './sounds';
-import { LINKS, MESSAGES, messageFor, PHASE_LABELS, SETTINGS, TEXT, type Message } from './strings';
+import { LINKS, MESSAGES, messageFor, PHASE_LABELS, TEXT, type Message } from './strings';
 
-/** For each size: the height of the sphere in pixels, and of the card in the dashboard's two units. */
-const SIZES = {
-  small: { height: 150, units: 4, rows: 3 },
-  medium: { height: 230, units: 6, rows: 4 },
-  large: { height: 340, units: 8, rows: 6 },
-};
-type Size = keyof typeof SIZES;
-
-export type CardConfig = {
-  type: string;
-  title?: string;
-  /** Red, green and blue, or any colour a style sheet can name. */
-  accent?: RGB | string;
-  size?: Size;
-  shapes?: boolean;
-  sounds?: Volume;
-};
 type Info = { configured: boolean; can_start: boolean };
 /** A call from its first tap. `ready` is set once it was possible to talk. */
 type Call = { stop: () => void; ready: boolean };
@@ -66,26 +49,7 @@ export class ConstellationCard extends HTMLElement {
     return {};
   }
 
-  /** The visual editor. The defaults only say what an option does while it is left out. */
-  static getConfigForm() {
-    const choice = (labels: Record<string, string>) => ({
-      select: { mode: 'dropdown', options: Object.entries(labels).map(([value, label]) => ({ value, label })) },
-    });
-    return {
-      schema: [
-        { name: 'title', selector: { text: {} } },
-        { name: 'accent', selector: { color_rgb: {} } },
-        { name: 'size', default: 'medium', selector: choice(SETTINGS.sizes) },
-        { name: 'shapes', default: true, selector: { boolean: {} } },
-        { name: 'sounds', default: 'low', selector: choice(SETTINGS.volumes) },
-      ] as const,
-      computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' }) => SETTINGS[name],
-      /** An error here makes the dashboard offer its code editor. */
-      assertConfig({ accent }: CardConfig): void {
-        if (typeof accent === 'string') throw new Error(SETTINGS.accentByName);
-      },
-    };
-  }
+  static getConfigForm = configForm;
 
   private config: CardConfig = { type: '' };
   private home: HomeAssistant | undefined;
@@ -129,10 +93,7 @@ export class ConstellationCard extends HTMLElement {
   // What the dashboard calls
 
   setConfig(config: CardConfig): void {
-    const { size, sounds } = config;
-    const sizes = Object.keys(SIZES);
-    if (size !== undefined && !sizes.includes(size)) throw new Error(SETTINGS.notOneOf('size', sizes));
-    if (sounds !== undefined && !VOLUMES.includes(sounds)) throw new Error(SETTINGS.notOneOf('sounds', VOLUMES));
+    checkConfig(config);
     this.safely(() => {
       const before = this.config;
       this.config = { ...config };
