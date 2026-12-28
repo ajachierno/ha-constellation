@@ -27,8 +27,12 @@ export const paperPlane: Shape = {
   id: 'paper-plane',
   label: 'Paper plane',
   family: 'mail',
-  keywords: ['sent', 'sending', 'emailed', 'texted', 'posted', 'submitted'],
-  weak: ['send', 'reply'],
+  keywords: [
+    ...['emailed', 'texted', 'posted', 'submitted', 'email sent', 'text sent', 'message sent', 'message is sent', 'message was sent'],
+    ...['sent a message', 'sent the message', 'sent your message', 'sent the email', 'sent a text'],
+  ],
+  // A device sends alerts all day, and a vacuum is sent home.
+  weak: ['send', 'sent', 'sending', 'reply'],
   except: ['keep you posted', 'keep me posted'],
   outline: [
     // Seen from the side: the far wing, the fold underneath and the near wing.

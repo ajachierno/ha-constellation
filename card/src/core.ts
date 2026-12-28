@@ -36,6 +36,8 @@ const AMBER: RGB = [255, 170, 60];
 /** What an idle sphere's colour leans towards, and how far it goes. */
 const IDLE_GREY = 150;
 const IDLE_SHARE = 0.6;
+/** How far the accent goes towards white while the user is heard. */
+const HEARING_SHARE = 0.4;
 
 /** The colour of a look. The stages that ask something of the user keep their own, whatever the accent. */
 export function lookColour(look: Look, accent: RGB): RGB {
@@ -46,7 +48,7 @@ export function lookColour(look: Look, accent: RGB): RGB {
     case 'ready':
       return [95, 235, 120];
     case 'hearing':
-      return [235, 110, 120];
+      return accent.map((part) => part + (255 - part) * HEARING_SHARE) as RGB;
     case 'idle':
       return accent.map((part) => part + (IDLE_GREY - part) * IDLE_SHARE) as RGB;
     default:
@@ -198,6 +200,15 @@ const AMBIENT_FRAGMENT = `
 function mute([r, g, b]: RGB, out: Vector3): void {
   const grey = 225 * 0.45;
   out.set((r * 0.55 + grey) / 255, (g * 0.55 + grey) / 255, (b * 0.55 + grey) / 255);
+}
+
+/** How loud one side of a call is, or 0 if that cannot be told: a meter may throw once its audio is closed. */
+function read(meter: () => number | undefined): number {
+  try {
+    return meter() || 0;
+  } catch {
+    return 0;
+  }
 }
 
 const POINTS = 1100;
@@ -361,6 +372,8 @@ export function createOrb(
   }
 
   function frame(at: number): void {
+    // Asked for first, so that nothing that goes wrong below can stop the loop.
+    request = requestAnimationFrame(frame);
     const gap = Math.max(at - last, 0) / 1000;
     const dt = Math.min(gap, 0.1);
     last = at;
@@ -377,8 +390,8 @@ export function createOrb(
     if (moving) position.needsUpdate = true;
     glow.needsUpdate = true;
 
-    now.voice = (look === 'speaking' && meters?.voice()) || 0;
-    now.mic = (look === 'hearing' && meters?.mic()) || 0;
+    now.voice = look === 'speaking' ? read(() => meters?.voice()) : 0;
+    now.mic = look === 'hearing' ? read(() => meters?.mic()) : 0;
     now.thinking = look === 'thinking';
     now.free = constellation.resting;
     activity.step(dt, now);
@@ -394,7 +407,6 @@ export function createOrb(
     colour = stepColour(colour, lookColour(look, accent), dt);
     cloudColour = stepColour(cloudColour, wanted(), dt);
     draw();
-    request = requestAnimationFrame(frame);
   }
 
   const seen = () => !disposed && sized && !document.hidden;
@@ -443,10 +455,11 @@ export function createOrb(
       still();
     },
     setMeters(next) {
-      meters = next;
+      if (!disposed) meters = next;
     },
     showShape(id) {
       if (disposed || !shapes) return;
+      if (id !== null && !SHAPES.some((shape) => shape.id === id)) return;
       if (reducedMotion) place(id);
       else if (id === null) constellation.end();
       // Nothing forms while nobody could see it.

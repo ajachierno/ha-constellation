@@ -174,12 +174,25 @@ describe('the library', () => {
   });
 
   describe.each(SHAPES.map((s) => [s.id, s] as const))('%s', (_id, s) => {
-    it.each([200, 1100, 3000])('builds with %i points, inside the square and the same each time', (count) => {
+    it('is drawn inside the square', () => {
+      // As it is written, since `sample` moves what is outside to the edge.
+      const corners = s.outline.flatMap((piece): (readonly [number, number])[] => {
+        if ('line' in piece) return [...piece.line];
+        if ('fill' in piece) return [...piece.fill];
+        const [cx, cy, radius, from, to] = piece.arc;
+        return Array.from({ length: 361 }, (_, i) => {
+          const angle = ((from + ((to - from) * i) / 360) * Math.PI) / 180;
+          return [cx + radius * Math.cos(angle), cy + (piece.ry ?? radius) * Math.sin(angle)] as const;
+        });
+      });
+      expect(corners.filter((at) => at.some((v) => !(v >= -1e-9 && v <= 1 + 1e-9)))).toEqual([]);
+    });
+
+    it.each([200, 1100, 3000])('builds with %i points, no deeper than it should be and the same each time', (count) => {
       const made = sample(s, count);
       expect(made.positions).toHaveLength(count * 3);
       expect(made.along).toHaveLength(count);
-      const outside = made.positions.filter((v, i) => !(i % 3 === 2 ? Math.abs(v) <= 0.2 : v >= 0 && v <= 1));
-      expect([...outside]).toEqual([]);
+      expect([...made.positions.filter((v, i) => i % 3 === 2 && !(Math.abs(v) <= 0.2))]).toEqual([]);
       expect(sample(s, count)).toEqual(made);
       expect(made.links.length).toBeGreaterThan(count);
       expect(Math.max(...made.links)).toBeLessThan(count);

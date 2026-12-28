@@ -23,7 +23,7 @@ const CAN_BE_OFFLINE = words(
 );
 /** What is counted or measured, for "down in sales". It is not a list of all that can fall: only what can be offline is ever out. */
 const MEASURES = words(
-  'battery cpu memory disk temperature humidity traffic sales orders views visits visitors ratings rating rank rankings reviews ' +
+  'battery cpu memory disk temperature humidity traffic sales orders ratings rating ' +
     'bill bills price prices cost costs usage rate rates count score scores level levels load speed numbers errors',
 );
 const UNITS = words('percent percentage degrees dollars cents');

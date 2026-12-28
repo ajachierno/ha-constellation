@@ -4,7 +4,13 @@ export const bulb: Shape = {
   id: 'bulb',
   label: 'Light bulb',
   family: 'home',
-  keywords: ['lights', 'light bulb', 'lamp', 'lamps'],
+  keywords: [
+    ...['lights', 'light bulb', 'lamp', 'lamps'],
+    // Longer than the words for a gift, so these are the lights and not the day.
+    ...['christmas lights', 'holiday lights'],
+    // What is said of one after a command.
+    ...['light is on', 'light is off', 'light is now on', 'light is now off'],
+  ],
   weak: ['bright', 'dim'],
   outline: [
     { arc: [0.5, 0.63, 0.33, -55, 235], width: 0.045, weight: 1.2 },

@@ -29,8 +29,7 @@ export const rocket: Shape = {
   id: 'rocket',
   label: 'Rocket',
   family: 'good news',
-  keywords: ['deploy', 'deployed', 'deploying', 'launch', 'launched', 'shipped it', 'went live'],
-  weak: ['release', 'live'],
+  keywords: ['rocket', 'rockets', 'launch', 'launched'],
   outline: [
     ...mirrored([[0.5, 0.98], [0.42, 0.88], [0.385, 0.76], [0.385, 0.42], [0.42, 0.32], [0.5, 0.32]], { width: 0.03, part: 'ship' }),
     ...mirrored([[0.385, 0.54], [0.28, 0.4], [0.28, 0.28], [0.4, 0.36]], { width: 0.028, part: 'ship' }),

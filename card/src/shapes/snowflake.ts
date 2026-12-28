@@ -17,7 +17,7 @@ export const snowflake: Shape = {
   family: 'weather',
   keywords: ['snow', 'snowing', 'freezing', 'ice', 'icy'],
   weak: ['cold', 'winter'],
-  except: ['break the ice', 'on ice'],
+  except: ['break the ice', 'on ice', 'ice cream', 'ice maker', 'ice cube', 'ice cubes'],
   outline: arms,
   motion: { kind: 'hands', pivot: [0.5, 0.5], turns: { '': 24 } },
 };

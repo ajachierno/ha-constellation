@@ -23,8 +23,8 @@ export const clapperboard: Shape = {
   id: 'clapperboard',
   label: 'Clapperboard',
   family: 'media',
-  keywords: ['rendering', 'animation'],
-  weak: ['render', 'rendered', 'frames'],
+  keywords: ['filming', 'home movie', 'home movies'],
+  weak: ['film', 'filmed'],
   outline: [
     ...stick(-0.12, 0, 'board'),
     ...stick(0.01, OPEN, 'arm'),

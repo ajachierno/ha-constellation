@@ -22,7 +22,12 @@ export const gift: Shape = {
   family: 'good news',
   keywords: ['birthday', 'present', 'gift', 'christmas', 'holiday'],
   weak: ['surprise'],
-  except: ['at present', 'present day', 'present time', 'be present', 'the present'],
+  except: [
+    ...['at present', 'present day', 'present time', 'be present', 'the present'],
+    // Someone is there, which a sensor tells.
+    ...['is present', 'are present', 'was present', 'were present', 'present in'],
+    'holiday mode',
+  ],
   outline: [
     { line: [[0.14, 0.4], [0.14, 0.03], [0.86, 0.03], [0.86, 0.4], [0.14, 0.4]], width: 0.035 },
     { line: [[0.44, 0.4], [0.44, 0.04]], width: 0.018 },

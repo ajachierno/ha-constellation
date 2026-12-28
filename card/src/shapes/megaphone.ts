@@ -12,8 +12,8 @@ export const megaphone: Shape = {
   id: 'megaphone',
   label: 'Megaphone',
   family: 'media',
-  keywords: ['social media', 'announcement', 'announcements'],
-  weak: ['post', 'posts'],
+  keywords: ['announcement', 'announcements'],
+  weak: ['announce', 'announced'],
   outline: [
     { line: rounded(0.03, 0.42, 0.22, 0.68, 0.04), width: 0.04 },
     { line: [[0.22, 0.66], [0.62, 0.88], [0.62, 0.22], [0.22, 0.44]], width: 0.045 },

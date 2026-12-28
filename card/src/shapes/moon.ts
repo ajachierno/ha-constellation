@@ -9,8 +9,10 @@ export const moon: Shape = {
   id: 'moon',
   label: 'Moon',
   family: 'time',
-  keywords: ['bedtime', 'tonight', 'night', 'goodnight'],
-  weak: ['sleep', 'late'],
+  keywords: ['bedtime', 'goodnight', 'good night', 'the moon'],
+  // When something happens, more often than what it is about. Not "late" too: "late tonight" is only a time.
+  weak: ['night', 'tonight', 'sleep'],
+  except: ['over the moon'],
   outline: [
     // The edge of one circle, and the bite another takes out of it.
     { arc: [0.44, 0.48, 0.42, 78.8, 331.2], width: 0.05 },

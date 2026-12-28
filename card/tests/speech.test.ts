@@ -65,7 +65,7 @@ describe('the words of the library', () => {
     ['The smart plug is off now.', 'outlet'],
     ['Both plugs are on.', 'outlet'],
     ['The ceiling fan is on.', 'fan'],
-    ['The bedroom fan is on. The porch light is off.', 'fan'],
+    ['The bedroom fan is on. The porch lantern is off.', 'fan'],
     ['The fan speed is at half.', 'fan'],
     ['The kitchen speaker is a little louder.', 'speaker'],
     ['The robot vacuum is on its way.', 'vacuum'],
@@ -87,6 +87,10 @@ describe('the words of the library', () => {
     ['The evening lighting scene is on.', 'scene'],
     ['I fed the fish at noon.', 'fish'],
     ['The bedroom lights are on.', 'bulb'],
+    ['The porch light is off.', 'bulb'],
+    ['The hall light is now on.', 'bulb'],
+    ['The Christmas lights are on.', 'bulb'],
+    ['The holiday lights are off.', 'bulb'],
     ['The thermostat is at sixty eight.', 'thermometer'],
     ['There is a leak.', 'drop'],
     ['The driveway camera is on.', 'camera'],
@@ -108,18 +112,27 @@ describe('the words of the library', () => {
     ...['You could fish for it.', 'Turn up the volume.', 'It went up in smoke.', 'There is motion in it.', 'The humidity is at sixty percent.'],
     ...['The room is dimmer now.', 'I lost the thread of it.', 'It cost $433.', 'There were 1,433 of them, 433 of them new.'],
     ...['The price is right.', 'I can print that for you.', 'Remember to call her.', 'As noted, it is fine.', 'Read the fine print.', 'I will post it.'],
+    // What is said around a house every day.
+    ...['The house is quiet.', 'It is cooler in the house now.', 'It got cold last night.', 'It will be ready late tonight.'],
+    ...['The hub sent an alert.', 'It was sent to your phone.', 'I am sending it home.', 'Nobody else is present.', 'Two people are present in the hall.'],
+    ...['There is ice cream in the freezer.', 'The ice maker is full.', 'It was a record high.', 'It is a new record high for May.'],
+    ...['The sky cleared by noon.', 'The fog has cleared up.', 'It is in holiday mode.'],
   ])('knows that it is no such thing: %s', (speech) => expect(hear(speech)).toEqual([]));
 
   it.each([
     ['browser', 'tab', 'browser'],
     ['price-tag', 'price', 'discount'],
     ['cart', 'orders', 'cart'],
-    ['megaphone', 'post', 'social media'],
-    ['clapperboard', 'render', 'animation'],
+    ['megaphone', 'announced', 'announcement'],
+    ['clapperboard', 'film', 'filming'],
     ['shield', 'protected', 'firewall'],
     ['printer', 'print', 'printer'],
     ['brain', 'remember', 'noted'],
     ['wrench', 'tools', 'repair'],
+    ['house', 'house', 'garage'],
+    ['moon', 'tonight', 'bedtime'],
+    ['paper-plane', 'sent', 'emailed'],
+    ['broom', 'cleared', 'cleaned up'],
   ])('%s: "%s" counts for nothing alone, and only soon after "%s"', (id, weak, strong) => {
     const one = 'so it is ';
     expect(hear(`${one}${weak} again`)).toEqual([]);
@@ -189,7 +202,7 @@ const OUTAGE: [string, boolean][] = [
 /** Words that could mean a shape and here do not, or that a no takes back. */
 const NOTHING = [
   'There were no errors last night.',
-  'The run ended with 0 failed and nothing skipped.',
+  'The check ended with 0 failed and nothing skipped.',
   'No problem, I can do that.',
   "It isn't finished yet.",
   "It didn't complete, but it wasn't a failure.",
@@ -208,9 +221,8 @@ const NOTHING = [
   'That is a good question.',
   'It is clear to me now.',
   'No rain today.',
-  'You are close to the usage limit.',
   // Lists, whose no covers the whole of them.
-  'No errors, warnings, or failed runs.',
+  'No errors, warnings, or failed checks.',
   'There is no leak, water damage or smoke.',
   'Neither the backup nor the server failed.',
   '0 errors, 0 warnings, 0 failures.',
@@ -247,7 +259,6 @@ const NOTHING = [
   'I will keep you posted.',
   'I can deal with that.',
   'You are signed in.',
-  'It is live.',
 ];
 
 const MEANT: [string, string][] = [
@@ -263,7 +274,7 @@ const MEANT: [string, string][] = [
   ['There is a message in your inbox.', 'envelope'],
   ['The new video is up.', 'play'],
   ['The graph is on the wall.', 'chart'],
-  ['The refresh completed.', 'check'],
+  ['The wash completed.', 'check'],
   ['One of them failed.', 'warning'],
   ['0 errors, one warning.', 'warning'],
   ['The one at 192.0.2.5 failed.', 'warning'],
@@ -285,27 +296,34 @@ const MEANT: [string, string][] = [
   ['Your order has shipped.', 'package'],
   ['The drone is on its way.', 'drone'],
   ['The router is fine.', 'wifi'],
-  ['Your API key has run out.', 'key'],
+  ['The spare key is under the mat.', 'key'],
   ['You won by three.', 'trophy'],
   ["I'm not sure about that.", 'question'],
   ["I don't know yet.", 'question'],
   ['It is still pending.', 'hourglass'],
   ['The PDF is on your desk.', 'document'],
-  ['It has five hundred reviews.', 'star'],
+  ['It has a rating of five.', 'star'],
   ['It is up from nine.', 'arrow-up'],
   ['It dropped by a third.', 'arrow-down'],
-  ['It will be ready tonight.', 'moon'],
+  ['It is past your bedtime.', 'moon'],
+  ['Good night, sleep well.', 'moon'],
   ['Good morning.', 'coffee'],
   ['It is early in the morning there.', 'sunrise'],
   ['Here is the address.', 'pin'],
   ['The movie starts at eight.', 'tv'],
   ['I put on a playlist.', 'note'],
   ['The automation is on.', 'gear'],
-  ['The new page went live at noon.', 'rocket'],
+  ['The rocket went up at noon.', 'rocket'],
   ['The form is submitted.', 'paper-plane'],
+  ['Your message was sent.', 'paper-plane'],
   ['Congratulations on that.', 'fireworks'],
   ['It is her birthday next week.', 'gift'],
-  ['I cleaned up the folder.', 'broom'],
+  ['There is a present under the tree.', 'gift'],
+  ['I will remember that.', 'brain'],
+  ["Noted, I'll remember that.", 'brain'],
+  ['They are filming in the garden.', 'clapperboard'],
+  ['I have an announcement for everyone.', 'megaphone'],
+  ['I cleaned up the list.', 'broom'],
   ['She signed the form.', 'handshake'],
   ['Your heart rate is fine.', 'heart'],
   ['I will search for it.', 'magnifier'],
@@ -313,8 +331,8 @@ const MEANT: [string, string][] = [
 
 const ORDINARY = `Good to hear from you. I had a look at everything this time, and it is mostly fine.
 Two things are worth knowing. The first is that the work took a little longer than it did last week,
-which is not a problem, but it is something to keep an eye on. The second is that one page still has an old
-number on it, so I would like to go over it again when you have a moment. In short, there is nothing you have to
+which is not a problem, but it is something to keep an eye on. The second is that one timer still has an old
+time on it, so I would like to go over it again when you have a moment. In short, there is nothing you have to
 do right now. If you want, I can go through the list and tell you what I would change, one thing at a time, and
 you can say yes or no to each. Some of them are small. A few would take me most of an hour, so it is best to pick
 the ones that matter to you. I have all the tools I need for that. When it is done I will let you know, and if
@@ -336,7 +354,7 @@ describe('what speech brings up', () => {
     expect(formed('The garage door sensor is down, so I will have a look at it in a little while.')).toEqual(['garage-door', 'lightning']);
   });
 
-  it('raises the check mark and no warning when a run ends without a list of troubles', () => {
+  it('raises the check mark and no warning when a job ends without a list of troubles', () => {
     expect(formed('It finished without errors, warnings or problems.')).toEqual(['check']);
     expect(formed('The backup has finished, and there is nothing more to tell you about it.')).toEqual(['cloud', 'check']);
   });

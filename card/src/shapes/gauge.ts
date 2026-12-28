@@ -13,8 +13,6 @@ export const gauge: Shape = {
   family: 'data',
   keywords: ['usage'],
   weak: ['budget', 'spend'],
-  // How near a limit is cannot be known here.
-  except: ['usage limit', 'usage limits', 'usage quota'],
   outline: [
     { arc: [...HUB, 0.45, 180, 0], width: 0.05 },
     ...ticks,

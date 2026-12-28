@@ -20,7 +20,7 @@ export const brain: Shape = {
   id: 'brain',
   label: 'Brain',
   family: 'data',
-  keywords: ['remembered', 'saved to memory', 'noted'],
+  keywords: ['remembered', 'noted', "i'll remember", 'i will remember'],
   // Not "memory", which is a computer's here.
   weak: ['remember'],
   except: ['as noted', 'noted above'],

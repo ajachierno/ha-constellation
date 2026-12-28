@@ -7,8 +7,8 @@ export const star: Shape = {
   id: 'star',
   label: 'Star',
   family: 'good news',
-  keywords: ['reviews', 'rating', 'ratings', 'stars', 'ranking', 'rankings'],
-  weak: ['review', 'rank'],
+  keywords: ['rating', 'ratings', 'stars'],
+  weak: ['rated'],
   outline: [
     { line: points, width: 0.055 },
     { fill: points, weight: 0.1 },

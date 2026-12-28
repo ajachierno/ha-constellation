@@ -7,7 +7,7 @@ const LOOP = 5.6;
 const SHUT = 0.05;
 
 /** Three of them, each with its place, its size and when it sets off. */
-const BURSTS = ([[[0.33, 0.65], 0.32, 0], [[0.7, 0.74], 0.25, 1.1], [[0.56, 0.36], 0.3, 2.2]] as const).map(
+const BURSTS = ([[[0.34, 0.65], 0.32, 0], [[0.7, 0.74], 0.25, 1.1], [[0.56, 0.36], 0.3, 2.2]] as const).map(
   ([centre, radius, from], i) => {
     const part = `burst${i + 1}`;
     const spokes = Array.from({ length: 12 }, (_, k): Piece[] => {

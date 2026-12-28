@@ -25,8 +25,10 @@ export const broom: Shape = {
   id: 'broom',
   label: 'Broom',
   family: 'tools',
-  keywords: ['cleaned up', 'cleanup', 'cleared', 'purged', 'trashed', 'deleted'],
-  weak: ['tidy', 'removed'],
+  keywords: ['cleaned up', 'cleanup', 'cleared out', 'deleted'],
+  // The sky and the fog are cleared too.
+  weak: ['tidy', 'removed', 'cleared'],
+  except: ['cleared up'],
   outline: [
     { line: [[0.5, 0.97], [0.5, 0.42]], width: 0.045, part: 'broom' },
     { line: [[0.43, 0.42], [0.57, 0.42], [0.59, 0.33], [0.41, 0.33], [0.43, 0.42]], width: 0.03, part: 'broom' },

@@ -4,9 +4,8 @@ export const key: Shape = {
   id: 'key',
   label: 'Key',
   family: 'tools',
-  keywords: ['api key', 'house key', 'spare key', 'car key', 'car keys', 'token', 'credential'],
+  keywords: ['house key', 'spare key', 'car key', 'car keys'],
   weak: ['key', 'keys'],
-  except: ['by the same token', 'token of'],
   outline: [
     { arc: [0.24, 0.52, 0.2, 0, 360], width: 0.055 },
     { arc: [0.2, 0.52, 0.06, 0, 360], width: 0.03 },

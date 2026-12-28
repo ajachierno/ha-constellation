@@ -72,8 +72,17 @@ describe('look colours', () => {
       expect(lookColour('connecting', accent)).toEqual([255, 170, 60]);
       expect(lookColour('error', accent)).toEqual([255, 170, 60]);
       expect(lookColour('ready', accent)).toEqual([95, 235, 120]);
-      expect(lookColour('hearing', accent)).toEqual([235, 110, 120]);
     }
+  });
+
+  it('takes a lighter accent while it listens, and never the red of its own', () => {
+    const blue = lookColour('hearing', ACCENT);
+    expect(blue).not.toEqual(lookColour('hearing', [20, 200, 20]));
+    // Leaning the way of the accent, and not to be taken for the voice's own colour.
+    expect(blue[2]).toBeGreaterThan(blue[1]);
+    expect(blue[1]).toBeGreaterThan(blue[0]);
+    for (const [i, part] of blue.entries()) expect(part).toBeGreaterThanOrEqual(ACCENT[i]!);
+    expect(blue).not.toEqual(ACCENT);
   });
 
   it('fades to the new colour over about a second', () => {

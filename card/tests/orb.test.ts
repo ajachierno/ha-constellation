@@ -218,6 +218,31 @@ describe('looks', () => {
     expect(uniform('ripple').y).toBe(0);
   });
 
+  it('keeps drawing when a meter throws, as one on a closed audio node may, and takes the next one', () => {
+    const closed = () => {
+      throw new Error('The node is closed.');
+    };
+    orb.setMeters({ voice: closed, mic: closed });
+    for (const look of ['speaking', 'hearing'] as const) {
+      orb.setLook(look);
+      const before = renders;
+      run(160);
+      expect(renders).toBe(before + 10);
+      expect(frames.size).toBe(1);
+      expect([uniform('ripple').x, uniform('ripple').y]).toEqual([0, 0]);
+    }
+    const working = {
+      level: 0.2,
+      voice: () => 0,
+      mic() {
+        return this.level;
+      },
+    };
+    orb.setMeters(working);
+    run(3000);
+    expect(uniform('ripple').y).toBeGreaterThan(0.02);
+  });
+
   it('beats while a reply is worked out', () => {
     orb.setLook('thinking');
     run(3000);
@@ -423,6 +448,17 @@ describe('with reduced motion', () => {
     orb.showShape('house');
     orb.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves the shape it shows alone, and its time too, when the id is not known', () => {
+    const sphere = points().array.slice();
+    orb.showShape('house');
+    const house = points().array.slice();
+    vi.advanceTimersByTime(AFTER_WORD_S * 1000 - 100);
+    orb.showShape('no such shape');
+    expect(points().array).toEqual(house);
+    vi.advanceTimersByTime(200);
+    expect(points().array).toEqual(sphere);
   });
 
   it('draws what it should show when the page is seen again', () => {

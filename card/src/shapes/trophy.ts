@@ -5,8 +5,10 @@ export const trophy: Shape = {
   id: 'trophy',
   label: 'Trophy',
   family: 'good news',
-  keywords: ['won', 'winner', 'champion', 'new record', 'record high'],
+  keywords: ['won', 'winner', 'champion', 'new record'],
   weak: ['win', 'record'],
+  // The weather's.
+  except: ['record high', 'record highs', 'record low', 'record lows', 'new record high', 'new record low'],
   outline: [
     { line: [[0.24, 0.93], [0.76, 0.93]], width: 0.045 },
     { arc: [0.5, 0.93, 0.26, 180, 360], ry: 0.5, width: 0.045 },

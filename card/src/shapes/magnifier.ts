@@ -6,7 +6,6 @@ export const magnifier: Shape = {
   family: 'data',
   keywords: ['search', 'searching', 'look up'],
   weak: ['find'],
-  except: ['search my memory'],
   outline: [
     { arc: [0.4, 0.6, 0.3, 0, 360], width: 0.055 },
     { line: [[0.63, 0.37], [0.93, 0.07]], width: 0.1, weight: 1.5 },
