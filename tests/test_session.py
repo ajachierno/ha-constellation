@@ -651,15 +651,7 @@ async def test_max_length(hass, clock, start_call):
     assert socket.client_closed
 
 
-@pytest.mark.parametrize(
-    "event",
-    [
-        {"type": "input_audio_buffer.speech_started"},
-        {"type": "input_audio_buffer.speech_stopped"},
-        CREATED,
-        DONE,
-    ],
-)
+@pytest.mark.parametrize("event", [{"type": "input_audio_buffer.speech_stopped"}, DONE])
 async def test_silence(hass, clock, start_call, event):
     call, card, socket = await start_call()
     listen(clock, 100, call)
@@ -686,24 +678,74 @@ async def test_silence_without_a_word(hass, clock, start_call):
     assert socket.client_closed
 
 
-async def test_long_question_and_slow_answer(hass, clock, start_call):
+STARTED = {"type": "input_audio_buffer.speech_started"}
+STOPPED = {"type": "input_audio_buffer.speech_stopped"}
+
+
+async def push_all(card: Card, socket: FakeSocket, *events: dict) -> None:
+    """Push events, and wait until the call has dealt with them."""
+    for event in events:
+        await socket.push(event)
+    # Nothing is told to the card for some events, so a tool call that fails
+    # at once marks the end of them.
+    count = len(socket.received)
+    await socket.push(tool_call("no_such_tool", {}))
+    await until(lambda: len(socket.received) > count)
+
+
+@pytest.mark.parametrize(("begin", "end"), [(STARTED, STOPPED), (CREATED, DONE)])
+async def test_long_speech_and_long_replies_are_no_silence(
+    hass, clock, start_call, begin, end
+):
     call, card, socket = await start_call(silence_seconds=30)
     listen(clock, 20, call)
-    await socket.push({"type": "input_audio_buffer.speech_started"})
-    await card.wait({"type": "state", "state": "hearing"})
-    listen(clock, 28, call)
-    await socket.push({"type": "input_audio_buffer.speech_stopped"})
-    await card.wait({"type": "state", "state": "thinking"})
-    # The answer starts just before the limit, and takes a while as well.
-    listen(clock, 28, call)
-    await socket.push(CREATED)
-    await socket.push({"type": "response.output_audio.delta", "delta": "AAAA"})
-    await card.wait({"type": "state", "state": "speaking"})
+    await push_all(card, socket, begin)
+    listen(clock, 45, call)
+    await settle(hass)
+    assert not card.reasons
+    await push_all(card, socket, end)
     listen(clock, 28, call)
     await settle(hass)
     assert not card.reasons
     clock.tick(2.1)
-    await assert_over(hass, call, card, socket, "silence")
+    await assert_over(hass, call, card, socket, "silence", seconds=95)
+
+
+async def test_speaking_over_a_reply_is_no_silence(hass, clock, start_call):
+    """The interrupted reply is over long before the user is."""
+    call, card, socket = await start_call(silence_seconds=30)
+    await push_all(card, socket, CREATED, STARTED, DONE)
+    listen(clock, 45, call)
+    await settle(hass)
+    assert not card.reasons
+    # The next reply begins before the end of the speech is reported.
+    await push_all(card, socket, CREATED, STOPPED)
+    listen(clock, 45, call)
+    await settle(hass)
+    assert not card.reasons
+    await push_all(card, socket, DONE)
+    listen(clock, 30.1, call)
+    await assert_over(hass, call, card, socket, "silence", seconds=120)
+
+
+async def test_card_goes_to_sleep_while_the_user_speaks(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30)
+    await push_all(card, socket, STARTED)
+    clock.tick(9)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(1.1)
+    await assert_over(hass, call, card, socket, "no_audio", seconds=10)
+
+
+async def test_speech_that_never_stops(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30, max_call_minutes=2)
+    await push_all(card, socket, STARTED)
+    listen(clock, 118, call)
+    await settle(hass)
+    assert not card.reasons
+    listen(clock, 2.1, call)
+    await assert_over(hass, call, card, socket, "max_length", seconds=120)
 
 
 WORDS = {"type": "response.output_audio_transcript.delta", "delta": "x"}

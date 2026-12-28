@@ -36,6 +36,8 @@ class CallTimers:
         self._options = options
         self._expired = expired
         self._card_seen_at = 0.0
+        # Who is talking. While anyone is, there is no silence to time.
+        self._talking: set[str] = set()
         # What to call to cancel each running timer, by its reason.
         self._running: dict[str, CALLBACK_TYPE] = {}
 
@@ -46,13 +48,28 @@ class CallTimers:
             self._options[CONF_DAILY_MIN], lambda: self._expired("daily_limit")
         )
         self._set("max_length", self._options[CONF_MAX_CALL_MIN] * 60)
-        self.restart_silence()
+        self._restart_silence()
         self.card_seen()
         self._check_card()
 
     @callback
-    def restart_silence(self) -> None:
-        """Start the silence over, because somebody started or stopped speaking."""
+    def talk_started(self, who: str) -> None:
+        """Hold the silence timer while the user or the voice is talking.
+
+        If the end of it never comes, the other limits still end the call.
+        """
+        self._talking.add(who)
+        if cancel := self._running.pop("silence", None):
+            cancel()
+
+    @callback
+    def talk_ended(self, who: str) -> None:
+        """Start the silence over, unless the other one is still talking."""
+        self._talking.discard(who)
+        if not self._talking:
+            self._restart_silence()
+
+    def _restart_silence(self) -> None:
         self._set("silence", self._options[CONF_SILENCE_S])
 
     @callback

@@ -298,14 +298,14 @@ class Call:
 
     @callback
     def _on_response_created(self, event: dict[str, Any]) -> None:
-        self._timers.restart_silence()
+        self._timers.talk_started("voice")
         self._configured = self._responding = True
         self._cut = False
         self._show("thinking")
 
     @callback
     def _on_response_done(self, event: dict[str, Any]) -> None:
-        self._timers.restart_silence()
+        self._timers.talk_ended("voice")
         cut = self._cut
         self._responding = self._cut = False
         if not cut:
@@ -338,14 +338,14 @@ class Call:
 
     @callback
     def _on_speech_started(self, event: dict[str, Any]) -> None:
-        self._timers.restart_silence()
+        self._timers.talk_started("user")
         self._cut = self._responding
         self._send({"type": "interrupt"})
         self._show("hearing")
 
     @callback
     def _on_speech_stopped(self, event: dict[str, Any]) -> None:
-        self._timers.restart_silence()
+        self._timers.talk_ended("user")
         self._show("thinking")
 
     @callback
