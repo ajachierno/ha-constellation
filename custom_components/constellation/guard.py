@@ -57,10 +57,11 @@ READ_ONLY_TOOLS = {
 }
 TARGET_ARGS = {"name", "area", "floor", "domain", "device_class"}
 
+INTENT_SCRIPT_MODULE = "homeassistant.components.intent_script"
+
 # Intents with a handler of their own that only ever act on one domain. Most
 # others share Home Assistant's service intent handler, which says what it
-# matches. Timer intents are left out on purpose: a timer's name isn't an
-# entity, and a timer can run a spoken command when it ends.
+# matches.
 SINGLE_DOMAIN_INTENTS = {
     "HassClimateSetTemperature": "climate",
     "HassHumidifierMode": "humidifier",
@@ -68,9 +69,53 @@ SINGLE_DOMAIN_INTENTS = {
     "HassListAddItem": "todo",
     "HassListCompleteItem": "todo",
     "HassListRemoveItem": "todo",
+    "HassMediaSearchAndPlay": "media_player",
     "HassSetVolumeRelative": "media_player",
     "HassVacuumCleanArea": "vacuum",
 }
+
+# Intents that act on no entity the guard could match, and the module each
+# handler has to come from: the owner can replace any intent with their own.
+# Read in Home Assistant 2026.10.4. None of these can call an action on a lock,
+# an alarm panel or a cover.
+_TIMERS = "homeassistant.components.intent.timers"
+_SHOPPING_LIST = "homeassistant.components.shopping_list.intent"
+UNTARGETED_INTENTS = {
+    # Only calls assist_satellite.announce, on satellites.
+    "HassBroadcast": "homeassistant.components.assist_satellite.intent",
+    # Only removes timers. Skips the ones that carry a command.
+    "HassCancelAllTimers": _TIMERS,
+    # Only removes a timer. Skips the ones that carry a command.
+    "HassCancelTimer": _TIMERS,
+    # Only changes a timer's time. Skips the ones that carry a command.
+    "HassDecreaseTimer": _TIMERS,
+    # Only reads the state of a weather entity.
+    "HassGetWeather": "homeassistant.components.weather.intent",
+    # Only changes a timer's time. Skips the ones that carry a command.
+    "HassIncreaseTimer": _TIMERS,
+    # Only pauses a timer. Skips the ones that carry a command.
+    "HassPauseTimer": _TIMERS,
+    # Only edits the shopping list.
+    "HassShoppingListAddItem": _SHOPPING_LIST,
+    # Only edits the shopping list.
+    "HassShoppingListCompleteItem": _SHOPPING_LIST,
+    # Only reads the shopping list.
+    "HassShoppingListLastItems": _SHOPPING_LIST,
+    # Only notifies the device it runs on, unless it is given a command. That
+    # case can do anything a sentence can, and is refused below.
+    "HassStartTimer": _TIMERS,
+    # Only reads timers.
+    "HassTimerStatus": _TIMERS,
+    # Only resumes a timer. Skips the ones that carry a command.
+    "HassUnpauseTimer": _TIMERS,
+}
+# The same for tools that aren't intents.
+UNTARGETED_TOOLS = {
+    # Only calls media_player.play_media, on one media player.
+    "media_player__play_media": "homeassistant.components.media_player.llm",
+}
+# What a timer says to Home Assistant when it ends, such as "unlock the door".
+TIMER_COMMAND = "conversation_command"
 
 # Actions that hand over to something Home Assistant can't see into: code,
 # commands, raw messages, or an assistant that takes instructions in words.
@@ -243,18 +288,35 @@ def _is_allowed(
             _reaches(hass, entity_id, set()) for entity_id in _tool_scripts(hass, tool)
         )
 
+    # The tool looks its handler up when it runs, so the one registered now is
+    # the one that counts.
+    handler = None
+    if type(tool) is llm.IntentTool:
+        handler = _intent_handler(hass, tool.intent_type)
+        if handler is None or _module(handler) == INTENT_SCRIPT_MODULE:
+            # An intent script does whatever its owner wrote, even under the
+            # name of an intent that Home Assistant marks as read-only.
+            return False
+
+    if tool.name in READ_ONLY_TOOLS or tool.annotations.read_only is True:
+        # Telling whether the door is locked doesn't operate it.
+        return True
+
     # Home Assistant drops blank values before it matches, so do the same.
     args = {
         key: value
         for key, value in tool_args.items()
         if not intent.is_blank_slot_value(value)
     }
-    if tool.name in READ_ONLY_TOOLS or tool.annotations.read_only is True:
-        constraints = _read_only_constraints(args)
-        if constraints is None:
+    if _is_untargeted(tool, handler):
+        if TIMER_COMMAND in args:
+            return False
+        if not TARGET_ARGS & args.keys():
             return True
-    elif type(tool) is llm.IntentTool:
-        constraints = _intent_constraints(hass, tool, args)
+        # A timer's name isn't an entity, but refuse one that sounds like it.
+        constraints = _plain_constraints(args)
+    elif handler is not None:
+        constraints = _intent_constraints(tool.intent_type, handler, args)
     else:
         return False
 
@@ -264,6 +326,30 @@ def _is_allowed(
     # No match is fine: the call fails in Home Assistant for the same reason,
     # and the model gets to hear why.
     return not any(_reaches(hass, state.entity_id, set()) for state in result.states)
+
+
+def _module(obj: object) -> str:
+    return type(obj).__module__
+
+
+def _intent_handler(
+    hass: HomeAssistant, intent_type: str
+) -> intent.IntentHandler | None:
+    return next(
+        (
+            handler
+            for handler in intent.async_get(hass)
+            if handler.intent_type == intent_type
+        ),
+        None,
+    )
+
+
+def _is_untargeted(tool: llm.Tool, handler: intent.IntentHandler | None) -> bool:
+    """Return True for Home Assistant's own tools on the two lists above."""
+    if handler is not None:
+        return UNTARGETED_INTENTS.get(handler.intent_type) == _module(handler)
+    return UNTARGETED_TOOLS.get(tool.name) == _module(tool)
 
 
 def _tool_scripts(hass: HomeAssistant, tool: ScriptTool) -> set[str]:
@@ -289,22 +375,17 @@ def _script_entity_id(hass: HomeAssistant, action: str) -> str:
 # Matching the targets of a call
 
 
-def _read_only_constraints(
-    args: dict[str, Any],
-) -> intent.MatchTargetsConstraints | None:
-    """Return what a read-only tool is asked about, or None for everything."""
-    targets = {key: args[key] for key in TARGET_ARGS if args.get(key)}
-    if not targets:
-        return None
+def _plain_constraints(args: dict[str, Any]) -> intent.MatchTargetsConstraints:
+    """Match the target arguments as they are, in every domain."""
     lists = {
-        key: {item.strip().lower() for item in cv.ensure_list(targets[key])}
+        key: {item.strip().lower() for item in cv.ensure_list(args[key])}
         for key in ("domain", "device_class")
-        if key in targets
+        if key in args
     }
     return intent.MatchTargetsConstraints(
-        name=targets.get("name"),
-        area_name=targets.get("area"),
-        floor_name=targets.get("floor"),
+        name=args.get("name"),
+        area_name=args.get("area"),
+        floor_name=args.get("floor"),
         domains=lists.get("domain"),
         device_classes=lists.get("device_class"),
         assistant=ASSISTANT,
@@ -313,7 +394,7 @@ def _read_only_constraints(
 
 
 def _intent_constraints(
-    hass: HomeAssistant, tool: llm.IntentTool, args: dict[str, Any]
+    intent_type: str, handler: intent.IntentHandler, args: dict[str, Any]
 ) -> intent.MatchTargetsConstraints | None:
     """Return what the intent would match, or None if that isn't known.
 
@@ -321,19 +402,7 @@ def _intent_constraints(
     limits on features, states and duplicate names. It can match more than the
     real call does, never less.
     """
-    # The tool looks its handler up when it runs, so the one registered now is
-    # the one that counts. An intent script can replace a built-in handler.
-    handler = next(
-        (
-            handler
-            for handler in intent.async_get(hass)
-            if handler.intent_type == tool.intent_type
-        ),
-        None,
-    )
-    if handler is None:
-        return None
-    module = type(handler).__module__
+    module = _module(handler)
 
     # The handler's own validation, so lists and names end up as it sees them.
     slots = handler.async_validate_slots(
@@ -341,7 +410,7 @@ def _intent_constraints(
     )
     values = {key: slot["value"] for key, slot in slots.items()}
 
-    if domain := SINGLE_DOMAIN_INTENTS.get(tool.intent_type):
+    if domain := SINGLE_DOMAIN_INTENTS.get(intent_type):
         if module != f"homeassistant.components.{domain}.intent":
             return None
         return intent.MatchTargetsConstraints(

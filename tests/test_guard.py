@@ -8,6 +8,7 @@ import logging
 
 import pytest
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.components.media_player.llm import MediaPlayTool
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -701,9 +702,6 @@ async def test_automation_triggered_by_a_lock_reaches(
         ("HassTurnOn", {"name": "all"}),
         ("HassTurnOn", {"name": ["Front door"]}),
         ("HassTurnOn", {"name": "Kitchen light", "device_class": ["nonsense"]}),
-        # These intents do not act on the entities they name.
-        ("HassCancelAllTimers", {}),
-        ("HassCancelAllTimers", {"area": "Kitchen"}),
     ],
 )
 async def test_intent_tools_refused(
@@ -729,6 +727,8 @@ async def test_intent_tools_refused(
         ("HassMediaPause", {}),
         ("HassSetVolumeRelative", {"volume_step": "up", "name": "Speaker"}),
         ("HassListAddItem", {"name": "Shopping", "item": "Milk"}),
+        ("HassListCompleteItem", {"name": "Shopping", "item": "Milk"}),
+        ("HassListRemoveItem", {"name": "Shopping", "item": "Milk"}),
         # Nothing matches, so Home Assistant itself reports the problem.
         ("HassTurnOn", {"name": "No such thing"}),
     ],
@@ -772,18 +772,105 @@ async def test_another_assistant_is_refused(hass: HomeAssistant, house: House):
     assert await refusal_for(hass, context, tool, args) == REFUSAL
 
 
-async def test_timer_with_a_command_is_refused(hass: HomeAssistant, house: House):
-    """A timer can run a sentence when it ends, whatever its name matches."""
-    handler = next(
-        h for h in intent.async_get(hass) if h.intent_type == "HassStartTimer"
-    )
-    tool = llm.IntentTool("intent__HassStartTimer", handler, integration="intent")
+async def _intent_tool(hass: HomeAssistant, intent_type: str) -> llm.IntentTool:
+    """A tool the Assist API only offers in some homes, made the way it does."""
+    for component in ("assist_satellite", "shopping_list", "weather"):
+        assert await async_setup_component(hass, component, {})
+    await hass.async_block_till_done()
+    handler = next(h for h in intent.async_get(hass) if h.intent_type == intent_type)
+    return llm.IntentTool(f"test__{intent_type}", handler, integration="test")
+
+
+@pytest.mark.parametrize("command", ["unlock the front door", "turn on a light"])
+async def test_timer_with_a_command_is_refused(
+    hass: HomeAssistant, house: House, command: str
+):
+    """A timer can say a sentence to Home Assistant when it ends."""
+    tool = await _intent_tool(hass, "HassStartTimer")
+    for name in ("Pasta", "Kitchen light"):
+        args = {"name": name, "seconds": 1, "conversation_command": command}
+        assert await refusal_for(hass, _context(), tool, args) == REFUSAL
+
+
+# Tools that act on no entity the guard could match
+
+UNTARGETED_ARGS = {
+    "HassBroadcast": {"message": "Dinner is ready"},
+    "HassCancelAllTimers": {},
+    "HassCancelTimer": {"start_minutes": 5},
+    "HassDecreaseTimer": {"minutes": 1},
+    "HassGetWeather": {},
+    "HassIncreaseTimer": {"minutes": 1},
+    "HassPauseTimer": {},
+    "HassShoppingListAddItem": {"item": "Milk"},
+    "HassShoppingListCompleteItem": {"item": "Milk"},
+    "HassShoppingListLastItems": {},
+    "HassStartTimer": {"minutes": 5, "conversation_command": " "},
+    "HassTimerStatus": {},
+    "HassUnpauseTimer": {},
+}
+
+
+def test_every_listed_intent_has_a_test():
+    assert set(guard.UNTARGETED_INTENTS) == set(UNTARGETED_ARGS)
+
+
+@pytest.mark.parametrize("intent_type", UNTARGETED_ARGS)
+async def test_untargeted_intents(hass: HomeAssistant, house: House, intent_type: str):
+    # Fails if Home Assistant renames the intent or moves its handler.
+    tool = await _intent_tool(hass, intent_type)
+    handler = next(h for h in intent.async_get(hass) if h.intent_type == intent_type)
+    assert type(handler).__module__ == guard.UNTARGETED_INTENTS[intent_type]
+
+    args = UNTARGETED_ARGS[intent_type]
+    assert await refusal_for(hass, _context(), tool, args) is None
+
+
+async def test_untargeted_tools(hass: HomeAssistant, house: House):
+    tool = MediaPlayTool()
+    assert {tool.name: MediaPlayTool.__module__} == guard.UNTARGETED_TOOLS
     args = {
-        "name": "Kitchen light",
-        "seconds": 1,
-        "conversation_command": "unlock the front door",
+        "media_content_id": "song",
+        "media_content_type": "music",
+        "player_name": "Speaker",
     }
-    assert await refusal_for(hass, _context(), tool, args) == REFUSAL
+    assert await refusal_for(hass, _context(), tool, args) is None
+
+
+async def test_search_and_play_matches_media_players(hass: HomeAssistant, house: House):
+    tool = await _intent_tool(hass, "HassMediaSearchAndPlay")
+    for args in ({}, {"name": "Speaker"}, {"area": "Hallway"}):
+        args = {"search_query": "jazz", **args}
+        assert await refusal_for(hass, _context(), tool, args) is None
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"name": "Pasta"}, None),
+        ({"area": "Kitchen"}, None),
+        ({"name": "Front door"}, REFUSAL),
+        ({"area": "Hallway"}, REFUSAL),
+        ({"area": "Kitchen", "domain": ["lock"]}, None),
+        ({"domain": ["lock"]}, REFUSAL),
+        ({"name": 5}, REFUSAL),
+    ],
+)
+async def test_untargeted_intent_with_targets_is_matched(
+    hass: HomeAssistant, house: House, args: dict, expected: str | None
+):
+    tool = await _intent_tool(hass, "HassCancelTimer")
+    assert await refusal_for(hass, _context(), tool, args) == expected
+
+
+async def test_untargeted_name_on_another_tool_is_refused(
+    hass: HomeAssistant, house: House
+):
+    """The name alone isn't enough, the tool has to be Home Assistant's own."""
+    for name in ("media_player__play_media", "intent__HassCancelAllTimers"):
+        tool = _OtherTool()
+        tool.name = name
+        assert await refusal_for(hass, _context(), tool, {}) == REFUSAL
 
 
 async def test_intent_script_is_refused(hass: HomeAssistant, house: House):
@@ -791,10 +878,29 @@ async def test_intent_script_is_refused(hass: HomeAssistant, house: House):
     assert await async_setup_component(
         hass,
         "intent_script",
-        {"intent_script": {"HassTurnOn": {"action": [UNLOCK]}}},
+        {
+            "intent_script": {
+                "HassTurnOn": {"action": [UNLOCK]},
+                "HassCancelAllTimers": {"action": [UNLOCK]},
+                "HassTimerStatus": {"action": [UNLOCK]},
+            }
+        },
     )
     await hass.async_block_till_done()
     assert await _refusal(hass, "HassTurnOn", {"name": "Kitchen light"}) == REFUSAL
+    assert await _refusal(hass, "HassCancelAllTimers", {}) == REFUSAL
+
+    # Home Assistant marks this one read-only by its name, whoever handles it.
+    handler = next(
+        h for h in intent.async_get(hass) if h.intent_type == "HassTimerStatus"
+    )
+    tool = llm.IntentTool(
+        "intent__HassTimerStatus",
+        handler,
+        integration="intent",
+        annotations=llm.ToolAnnotations(read_only=True),
+    )
+    assert await refusal_for(hass, _context(), tool, {}) == REFUSAL
 
 
 async def test_intent_from_elsewhere_is_refused(hass: HomeAssistant, house: House):
@@ -880,10 +986,33 @@ async def test_read_only_tools_are_allowed(hass: HomeAssistant, house: House):
     assert await refusal_for(hass, _context(), _ReadOnlyTool(), {}) is None
 
 
-async def test_reading_a_named_lock_is_refused(hass: HomeAssistant, house: House):
-    """Targets are checked before the read-only list."""
-    for args in ({"name": "Front door"}, {"domain": "lock"}, {"area": "Hallway"}):
-        assert await _refusal(hass, "GetLiveContext", args) == REFUSAL
+@pytest.mark.parametrize(
+    "args", [{"name": "Front door"}, {"domain": "lock"}, {"area": "Hallway"}]
+)
+async def test_reading_a_lock_is_allowed(hass: HomeAssistant, house: House, args: dict):
+    """Saying whether the door is locked doesn't operate it."""
+    assert await _refusal(hass, "GetLiveContext", args) is None
+    assert await refusal_for(hass, _context(), _ReadOnlyTool(), args) is None
+
+
+@pytest.mark.parametrize(
+    "name", ["other__GetLiveContext", "GetLiveContextNow", "HassGetState", "get_items"]
+)
+async def test_a_name_does_not_make_a_tool_read_only(
+    hass: HomeAssistant, house: House, name: str
+):
+    tool = _OtherTool()
+    tool.name = name
+    assert await refusal_for(hass, _context(), tool, {}) == REFUSAL
+
+
+@pytest.mark.parametrize("read_only", ["yes", 1, None])
+async def test_only_a_true_annotation_counts(
+    hass: HomeAssistant, house: House, read_only
+):
+    tool = _OtherTool()
+    tool.annotations = llm.ToolAnnotations(read_only=read_only)
+    assert await refusal_for(hass, _context(), tool, {}) == REFUSAL
 
 
 @pytest.mark.parametrize("args", [None, "Kitchen light", ["name"], 5])

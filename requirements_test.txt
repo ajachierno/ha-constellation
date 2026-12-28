@@ -18,3 +18,10 @@ habluetooth==7.1.2
 gazetteer-matcher==1.1.0
 hassil==3.12.1
 home-assistant-intents==2026.10.6
+
+# The guard's tests check the broadcast intent of assist_satellite. These match
+# the manifests of the integrations it depends on.
+ha-ffmpeg==3.2.2
+mutagen==1.48.1
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2
