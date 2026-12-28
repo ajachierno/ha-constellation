@@ -51,7 +51,7 @@
           "voice": "The voice you hear during a call.",
           "prompt": "Instructions for how the assistant talks and behaves.",
           "house_control": "When on, the voice can read and control the devices you have exposed to Assist. When off, it only talks.",
-          "allow_protected": "Turning this on lets the voice operate locks, alarm panels, and garage, gate and door covers that are exposed to Assist.",
+          "allow_protected": "Turning this on lets the voice operate exposed locks, alarm panels, and garage, gate and door covers, plus scripts, scenes and automations that use them or whose targets cannot be worked out.",
           "max_call_minutes": "A call ends when it reaches this length.",
           "silence_seconds": "A call ends when you have not spoken and the voice has not replied for this long.",
           "daily_minutes": "Total call minutes per day for the whole house. Set to 0 for no limit.",

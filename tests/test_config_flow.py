@@ -1,5 +1,6 @@
 """Setup, options and reauthentication flows."""
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,12 @@ async def test_key_that_cannot_be_sent_is_invalid_and_not_logged(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_auth"}
     assert "second-half" not in caplog.text
+    assert "test-key" not in caplog.text
+    assert (
+        "custom_components.constellation.config_flow",
+        logging.WARNING,
+        "Could not check the OpenRouter key: ValueError",
+    ) in caplog.record_tuples
     assert "second-half" not in str(result.get("description_placeholders"))
     assert not hass.config_entries.async_entries(DOMAIN)
 
@@ -149,12 +156,27 @@ async def test_options_flow_saves_every_option(hass: HomeAssistant):
 
 
 async def test_options_left_alone_keep_their_values(hass: HomeAssistant):
-    entry = _entry(hass, voice="cedar", max_call_minutes=5)
+    entry = _entry(
+        hass,
+        model="openai/gpt-realtime-2.1-mini",
+        voice="cedar",
+        house_control=False,
+        allow_protected=True,
+        max_call_minutes=5,
+        silence_seconds=45,
+        daily_minutes=15,
+        admin_only=True,
+    )
     before = dict(entry.options)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    untouched = {key: value for key, value in before.items() if key != "prompt"}
+    suggested = {
+        marker.schema: (marker.description or {}).get("suggested_value")
+        for marker in result["data_schema"].schema
+    }
+    assert suggested["prompt"] == before["prompt"]
 
-    await hass.config_entries.options.async_configure(result["flow_id"], untouched)
+    # Every other field falls back to the form's own default.
+    await hass.config_entries.options.async_configure(result["flow_id"], {})
 
     # The form omits a text box the user has emptied.
     assert entry.options == before | {"prompt": ""}

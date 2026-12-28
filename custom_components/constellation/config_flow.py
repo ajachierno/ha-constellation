@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -46,6 +47,8 @@ from .const import (
 )
 from .realtime import RealtimeError, validate_key
 
+_LOGGER = logging.getLogger(__name__)
+
 _KEY_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_API_KEY): TextSelector(
@@ -63,9 +66,10 @@ async def _key_error(hass: HomeAssistant, key: str) -> str | None:
         await validate_key(async_get_clientsession(hass), key)
     except RealtimeError as err:
         return "invalid_auth" if err.code == "key_rejected" else "cannot_connect"
-    except Exception:
+    except Exception as err:
         # Such as a key with a line break in it, which cannot be sent. The
-        # exception can quote the key, so it is neither logged nor shown.
+        # exception can quote the key, so only its type is logged.
+        _LOGGER.warning("Could not check the OpenRouter key: %s", type(err).__name__)
         return "invalid_auth"
     return None
 
