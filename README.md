@@ -1,3 +1,239 @@
 # Constellation
 
-A Home Assistant integration and dashboard card for live voice calls through OpenRouter, using your own API key.
+Constellation is a Home Assistant integration with its own dashboard card. You tap the card and talk to your home in a live voice call. Calls go through [OpenRouter](https://openrouter.ai) with your own API key, and the voice can control the devices you have made available to Assist, Home Assistant's built-in voice assistant.
+
+![The card during a call, with its points forming a light bulb](docs/card.png)
+
+During a call, a line under the sphere says what the voice is doing. When a reply mentions something, such as the kitchen light, the points can form a shape for it.
+
+This project is not made or endorsed by Home Assistant or OpenRouter.
+
+## Requirements
+
+- Home Assistant 2026.10 or newer.
+- An OpenRouter account with credit, and an API key with realtime access in OpenRouter's Global data region.
+- A browser that reaches Home Assistant over https. See [Microphone](#microphone).
+
+## Install
+
+You need HACS, the community store for Home Assistant. From Home Assistant 2026.11 it is built in and called Marketplace.
+
+[![Open this repository in your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=ajachierno&repository=ha-constellation&category=integration)
+
+1. Open the store from the sidebar.
+2. Open the three-dot menu and choose "Custom repositories".
+3. Add `https://github.com/ajachierno/ha-constellation` with the type "Integration".
+4. Open Constellation in the list and download it.
+5. Restart Home Assistant.
+
+Constellation will be in the default catalog once it is accepted. Then you can skip steps 2 and 3.
+
+## Set up
+
+[![Add the Constellation integration to your Home Assistant.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=constellation)
+
+1. Create an API key in your OpenRouter account.
+2. In Home Assistant, go to Settings, then Devices & services, and add the integration "Constellation".
+3. Paste the key.
+
+The key is stored in Home Assistant and is not sent to the dashboard. Setup checks that OpenRouter accepts the key. It does not check for credit or realtime access, so a problem with those shows up on the first call.
+
+To change how calls behave, open the integration's settings. Changes apply from the next call.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Model | `openai/gpt-realtime-2.1` or `openai/gpt-realtime-2.1-mini`, the smaller variant | `openai/gpt-realtime-2.1` |
+| Voice | One of ten voices | `marin` |
+| Personality | Instructions for how the assistant talks and behaves | A short friendly prompt |
+| House control | Lets the voice read and control exposed devices. When off, it only talks | On |
+| Allow locks, alarms and garage doors | See [What the voice can control](#what-the-voice-can-control) | Off |
+| Longest call | A call ends at this length, 1 to 30 minutes | 10 minutes |
+| Hang up on silence | A call ends after this long with nobody speaking, 30 to 600 seconds | 120 seconds |
+| Daily limit | Total call minutes per day for the whole house. 0 means no limit | 60 minutes |
+| Administrators only | Only administrators can start a call | Off |
+
+## Add the card
+
+Edit a dashboard, choose "Add card" and pick Constellation. Tap the card to start a call, and tap it again to hang up. Leaving the dashboard also hangs up.
+
+The visual editor covers every option. In YAML it looks like this:
+
+```yaml
+type: custom:constellation-card
+title: Kitchen
+size: large
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `title` | Any text | No title |
+| `accent` | Colour of the sphere: `[255, 152, 0]`, or any CSS colour | Your theme's primary colour |
+| `size` | `small`, `medium`, `large` | `medium` |
+| `shapes` | `true`, `false`. There are 81 shapes | `true` |
+| `sounds` | `off`, `low`, `medium`, `high` | `low` |
+
+The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate.
+
+## What the voice can control
+
+The voice uses Assist, Home Assistant's built-in voice assistant. It only sees the entities you have exposed to Assist, under Settings, then Voice assistants, then Expose. Home Assistant may expose new entities there automatically, so check the list.
+
+Anyone who can start a call can use everything exposed to Assist, whatever their own permissions, apart from what the rule below refuses. There are no per-user device permissions. By default every signed-in user can start a call. Turn on "Administrators only" to limit that. The voice can also mishear you.
+
+### Locks, alarms and garage doors
+
+While "Allow locks, alarms and garage doors" is off, which is the default, the voice cannot operate:
+
+- Locks and alarm panels.
+- Garage, gate and door covers.
+- Anything else on the same device as one of those. This includes the light on a garage door opener, a lock's settings and restart button, a doorbell's light if the doorbell has a door relay, and switches an alarm hub puts on the same device as its panel.
+- Some buttons, switches and selects that certain integrations use to open a door or change an alarm.
+- Scripts, scenes and automations that reach any of the above, or whose targets cannot be worked out.
+
+The voice can still tell you the state of anything you have exposed, including whether a door is locked.
+
+> Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for a relay, smart plug, button pusher, template, MQTT or ESPHome entity that you have wired to a door yourself. Do not expose to Assist anything that opens a door through a generic relay. If you do, anyone who can start a call can operate it, even with the option off.
+
+The rule also does not catch these:
+
+- A garage door cover that has no device class. It counts as an ordinary cover.
+- Automations that react to what the voice changes. If turning on a light starts an automation that unlocks a door, the door unlocks.
+- Helper switches, buttons, template entities and remote activities that operate a door but are not on the same device as it.
+- Tools from other integrations that wrongly say they only read.
+- Messages and media. A media player told to play an address can call a web hook on your network. A notification or announcement can be acted on by whatever receives it, such as a bot, a phone automation or a smart speaker.
+
+### Refused while the option is off, even when harmless
+
+The check refuses what it cannot follow. You may see this with:
+
+- Scripts and automations that use an action belonging to one brand or integration. Examples are Sonos snapshots, `hue.activate_scene`, Music Assistant's play action, MQTT messages, ESPHome actions, web requests and shell commands.
+- Scripts that send remote control codes, or start a conversation on a voice satellite.
+- Scripts that choose what to play when they run, or take a target or an action from a template. Templates in fields such as brightness or a message are fine.
+- Scripts that refer to something missing or renamed, and scenes that do not list their entities.
+- Scripts and automations that only read a lock, alarm or garage door in a condition or trigger.
+- Room requests with no device type, such as "turn on the hallway", if the room has an exposed lock, alarm or garage door.
+- Timers named after a protected device or in an area that has one, and timers that carry a command.
+- Relay outputs of some alarm panels, Axis devices and UniFi Protect, even if one only switches a light.
+- Intent scripts, and tools from other integrations that are not marked as read-only.
+
+Scripts built from the ordinary actions for lights, switches, covers, climate, media players, vacuums, helpers and notifications work.
+
+## Cost and limits
+
+Calls cost money. They are paid from your OpenRouter credit for as long as they are connected, at the rates on the model's OpenRouter page. The card keeps sending audio for the whole call, also while nobody speaks. Anyone allowed to start a call spends your credit.
+
+OpenRouter holds $0.50 of your balance for each call and needs about $1 of balance for each call running at the same time. The hold is not a charge.
+
+Three settings limit what calls can cost:
+
+- Longest call: 10 minutes by default.
+- Hang up on silence: 120 seconds by default. The time does not run while you or the voice are speaking.
+- Daily limit: 60 minutes by default, shared by everyone. It resets at midnight in Home Assistant's time zone.
+
+A call also ends after 10 seconds without any audio from the microphone. One screen holds one call at a time, but several screens can be in calls at once, and all of them count towards the daily limit.
+
+OpenRouter has its own limits, currently 30 minutes per session and 5 idle minutes. See its [realtime documentation](https://openrouter.ai/docs/guides/overview/multimodal/realtime).
+
+## Microphone
+
+Browsers only let a page use the microphone over a secure connection: an `https://` address, or `localhost` in a browser on the Home Assistant machine itself. If you open Home Assistant at a plain `http://` address, the card cannot start a call.
+
+Ways to get an https address:
+
+- Home Assistant Cloud gives you one for remote access.
+- A reverse proxy, which is a web server in front of Home Assistant, with a certificate.
+- A certificate set up in Home Assistant itself.
+
+Use the https address on every device that should make calls, also at home. Then allow microphone access when the browser asks. In a phone app, the app also needs the microphone permission.
+
+## Dashboards set up in YAML
+
+The card file has to be listed as a dashboard resource. Most installations manage resources in the interface, called storage mode, and there the integration adds the line itself.
+
+If your resources are set up in `configuration.yaml`, add it yourself:
+
+```yaml
+lovelace:
+  resource_mode: yaml
+  resources:
+    - url: /constellation/constellation-card.js
+      type: module
+```
+
+If you already have a `resources` list, add only the last two lines to it. A line added by hand has no version in its address, so after an update you may need a hard refresh of the browser.
+
+## Privacy
+
+Audio goes from your browser to Home Assistant, from there to OpenRouter, and on to the model provider. Replies come back the same way. If you reach Home Assistant through a relay such as Home Assistant Cloud, the audio passes through it too.
+
+A call also sends:
+
+- Your personality text.
+- With house control on, the names and areas of your exposed devices, the descriptions of what the voice can do (including your exposed scripts), and the results of what it looks up or does, such as the state of a light.
+- The name of this project and the address of this repository, so OpenRouter can tell which app is calling.
+
+What OpenRouter and the model provider keep is set by their terms and your OpenRouter account settings.
+
+Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
+
+The diagnostics download holds the Home Assistant and Constellation versions, today's seconds and your settings, including the personality text. The key is redacted. Read the file before you attach it to a bug report.
+
+## Known limits
+
+- OpenRouter labels its realtime endpoint alpha. It may change, and calls may stop working until this integration is updated.
+- The card and the settings are in English, and shapes follow English words.
+- The voice list has not been checked voice by voice against the live service.
+- A call needs the page to stay open and awake. A phone call or lock screen that stops audio can end it.
+
+## Tested clients
+
+This version has not yet been tested with a live call.
+
+| Client | Status |
+| --- | --- |
+| Chrome or Edge on a desktop computer | Not yet tested |
+| Home Assistant companion app for Android | Not yet tested |
+| Browser on a wall tablet | Not yet tested |
+| Safari | Untested |
+| Firefox | Untested |
+| Home Assistant app for iOS | Untested |
+
+## Troubleshooting
+
+| Message | What to do |
+| --- | --- |
+| OpenRouter did not accept this key. | Check that you copied the whole key, or create a new one. |
+| Could not reach OpenRouter. Check the internet connection and try again. | Check that Home Assistant can reach the internet. |
+| Constellation is not set up | Add the integration. See [Set up](#set-up). |
+| Calls are limited to administrators | Sign in as an administrator, or turn off "Administrators only". |
+| The microphone needs a secure (https) connection | Open Home Assistant at an https address. See [Microphone](#microphone). |
+| This browser has no microphone access | Try another browser, and see [Microphone](#microphone). |
+| Microphone access was refused | Allow the microphone for this site in the browser, and for the app in the device settings. |
+| No microphone was found. Connect one and try again. | Connect a microphone. |
+| The microphone could not be started. Close other apps that use it and try again. | Close other apps that use the microphone. |
+| The browser did not let the sound start. Tap to try again. | Tap the card again. |
+| The last call started only just now. Try again in a moment. | Wait a few seconds. |
+| The call reached the longest time allowed. Tap to start another. | Raise "Longest call" if you need longer calls. |
+| Nobody spoke for a while, so the call ended. Tap to start another. | Raise "Hang up on silence" if calls end too soon. |
+| The call minutes for today are used up. Try again tomorrow, or ask an administrator to raise the limit. | Raise "Daily limit", or wait until tomorrow. |
+| OpenRouter did not accept the saved key. An administrator has to enter a new one. | Enter a new key when Home Assistant asks for one on the integrations page. |
+| The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access in the Global data region. To replace the key, delete the integration and add it again. |
+| The OpenRouter account is out of credit. Add credit at openrouter.ai and try again. | Add credit. Keep about $1 for each call at a time. |
+| Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later. | Check the connection. OpenRouter may also be busy or down. |
+| OpenRouter ended the call. Tap to start another. | Start a new call. If it keeps happening, check the Home Assistant log. |
+| Home Assistant stopped the call. Try again in a moment. | Wait for Home Assistant or the integration to finish restarting. |
+| Another call started on this screen, so this one ended. | Keep to one call per screen. |
+| No sound came from this device for a while. Keep the page open during a call, and tap to try again. | Keep the page open and the screen on. |
+| The microphone stopped working. Check it, then tap to try again. | Check the microphone. A phone call or lock screen can also cause this. |
+| This version of Constellation does not work with this version of Home Assistant. Update Constellation. | Update Constellation. |
+| The connection to Home Assistant was lost. Try again once it is back. | Check the network between this device and Home Assistant. |
+| Something went wrong with the call. Tap to try again. | Try again, and check the Home Assistant log. |
+| Something went wrong in this card. Reload the page to try again. | Reload the page. |
+| Custom element doesn't exist: constellation-card | Reload the page. If your resources are in YAML, see [Dashboards set up in YAML](#dashboards-set-up-in-yaml). |
+| The voice says locks, alarms and garage doors are switched off | See [What the voice can control](#what-the-voice-can-control). |
+
+For anything else, open an [issue](https://github.com/ajachierno/ha-constellation/issues) and attach the diagnostics file, which you can download from the integration's page.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The card includes [three.js](https://threejs.org), which is also under the MIT licence.
