@@ -44,6 +44,21 @@ DEFAULT_PROMPT = (
     "After you do something, say briefly what you did."
 )
 
+# Added after Home Assistant's own rules for the house. Those list a device as
+# "names: First name, Second name", and a model has been seen to pass the whole
+# list as one name, or to switch a whole room when asked for one light in it.
+NAMED_DEVICE_PROMPT = (
+    "In the overview of devices, 'names' lists every name that one device goes "
+    "by, separated by commas. In a tool call, pass exactly one of those names "
+    "as 'name', never the whole list. "
+    "When the user's words fit a device's name, even loosely, pass that "
+    "device's name and no area. "
+    "Pass an area without a name only when the user asks for every device of a "
+    "kind in a room and no single device goes by that name. "
+    "If a tool call fails, do not try again with an area in place of the name. "
+    "Say what went wrong."
+)
+
 # What a new entry starts with.
 DEFAULT_OPTIONS = {
     CONF_MODEL: DEFAULT_MODEL,

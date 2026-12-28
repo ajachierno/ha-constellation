@@ -14,7 +14,12 @@ from homeassistant.helpers import llm
 from homeassistant.helpers.json import json_dumps
 
 from .access import current_options, may_call
-from .const import CONF_ALLOW_PROTECTED, CONF_HOUSE_CONTROL, DOMAIN
+from .const import (
+    CONF_ALLOW_PROTECTED,
+    CONF_HOUSE_CONTROL,
+    DOMAIN,
+    NAMED_DEVICE_PROMPT,
+)
 from .guard import ASSISTANT, refusal_for
 
 if TYPE_CHECKING:
@@ -59,7 +64,7 @@ class HouseTools:
             )
             return
         self._api = api
-        self.prompt = api.api_prompt
+        self.prompt = f"{api.api_prompt}\n\n{NAMED_DEVICE_PROMPT}"
         for tool in api.tools:
             try:
                 self.definitions.append(_definition(tool, api))

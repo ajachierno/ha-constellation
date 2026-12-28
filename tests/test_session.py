@@ -22,7 +22,11 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.constellation import session, tools
-from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
+from custom_components.constellation.const import (
+    DEFAULT_OPTIONS,
+    DOMAIN,
+    NAMED_DEVICE_PROMPT,
+)
 from custom_components.constellation.guard import REFUSAL
 from custom_components.constellation.session import Call
 from tests.common import SlowTool, StubTool, about, settle, until, use_tool
@@ -220,7 +224,12 @@ async def test_first_message_opens_the_session(
         llm.LLMContext(DOMAIN, None, "en", "conversation", None),
     )
     assert api.api_prompt
-    assert settings["instructions"] == f"Be brief.\n\n{api.api_prompt}"
+    # The house rules end with ours: one name for a device, and not its room.
+    assert "exactly one of those names" in NAMED_DEVICE_PROMPT
+    assert "no area" in NAMED_DEVICE_PROMPT
+    assert settings["instructions"] == (
+        f"Be brief.\n\n{api.api_prompt}\n\n{NAMED_DEVICE_PROMPT}"
+    )
     assert settings["audio"]["output"]["voice"] == "cedar"
     names = [tool["name"] for tool in settings["tools"]]
     assert names == [tool.name for tool in api.tools]
