@@ -20,6 +20,7 @@ CONF_MAX_CALL_MIN = "max_call_minutes"  # default 10, range 1-30
 CONF_SILENCE_S = "silence_seconds"  # default 120, range 30-600
 CONF_DAILY_MIN = "daily_minutes"  # default 60, 0 = no limit
 CONF_ADMIN_ONLY = "admin_only"  # default False
+CONF_HISTORY = "history"  # default False
 
 DEFAULT_VOICE = "marin"
 # The model's OpenRouter page lists no voices (only "marin" appears, in the
@@ -70,6 +71,7 @@ DEFAULT_OPTIONS = {
     CONF_SILENCE_S: 120,
     CONF_DAILY_MIN: 60,
     CONF_ADMIN_ONLY: False,
+    CONF_HISTORY: False,
 }
 
 CARD_URL = "/constellation/constellation-card.js"

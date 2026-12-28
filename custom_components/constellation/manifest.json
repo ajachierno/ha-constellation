@@ -3,7 +3,9 @@
   "name": "Constellation",
   "after_dependencies": [
     "automation",
+    "logbook",
     "notify",
+    "recorder",
     "script"
   ],
   "codeowners": [
@@ -11,6 +13,7 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "homeassistant",
     "http",
     "websocket_api",
     "lovelace",

@@ -49,6 +49,7 @@ To change how calls behave, open the integration's settings. Changes apply from 
 | Personality | Instructions for how the assistant talks and behaves | A short friendly prompt |
 | House control | Lets the voice read and control exposed devices. When off, it only talks | On |
 | Allow locks, alarms and garage doors | See [What the voice can control](#what-the-voice-can-control) | Off |
+| Let the voice read the history of your home | See [History](#history) | Off |
 | Longest call | A call ends at this length, 1 to 30 minutes | 10 minutes |
 | Hang up on silence | A call ends after this long with nobody speaking, 30 to 600 seconds | 120 seconds |
 | Daily limit | Total call minutes per day for the whole house. 0 means no limit | 60 minutes |
@@ -172,7 +173,19 @@ lovelace:
 
 If you already have a `resources` list, add only the last two lines to it. A line added by hand has no version in its address, so after an update you may need a hard refresh of the browser.
 
+## History
+
+With "Let the voice read the history of your home" turned on, you can ask what happened and why: "when did the garage door open today", "why did the hall light come on", "who turned off the heating".
+
+The answers come from Home Assistant's logbook, up to 10 days back or as far as your recorder keeps. For each change the logbook knows the automation, script, action or person that caused it, and the voice is told that too. It does not know why an automation decided to run, and a press on a wall switch has no recorded cause. In that case the voice says the cause was not recorded.
+
+The voice only gets the history of devices you have exposed to Assist, and at most the newest 40 entries per question. It cannot change or delete history.
+
+This is off by default because history says more about a household than the current state does. See [Privacy](#privacy) before you turn it on.
+
 ## Privacy
+
+The setup screen shows a summary of this section before you enter your key.
 
 Audio goes from your browser to Home Assistant, from there to OpenRouter, and on to the model provider. Replies come back the same way. If you reach Home Assistant through a relay such as Home Assistant Cloud, the audio passes through it too.
 
@@ -181,6 +194,7 @@ A call also sends:
 - Your personality text.
 - With house control on, the names and areas of your exposed devices, and descriptions of what the voice can do, including your exposed scripts.
 - With house control on, the results of what the voice looks up or does, such as the state of a light.
+- With history on, what the voice looks up in the logbook: the times at which exposed devices changed, and the names of the automations, scripts and people that caused the changes. This can show when a door was opened or when someone was home. With history off, which is the default, none of it is sent.
 - The name of this project and the address of this repository, so OpenRouter can tell which app is calling. OpenRouter lists apps with their usage in its [public app rankings](https://openrouter.ai/rankings), so your calls count there under the name Constellation.
 
 What OpenRouter and the model provider keep is set by their terms and your OpenRouter account settings.

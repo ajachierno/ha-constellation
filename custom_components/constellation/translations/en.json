@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to OpenRouter",
-        "description": "Calls are billed to your own OpenRouter account. The key needs access to realtime models and the account needs a balance.",
+        "description": "Calls are billed to your own OpenRouter account. The key needs access to realtime models and the account needs a balance.\n\n**What is sent, and where**\n\nDuring a call, Home Assistant sends the following to OpenRouter, which passes it on to the company that runs the model (OpenAI, for the models offered here):\n\n- The sound from your microphone, for as long as the call lasts.\n- The names, areas and states of the devices you have exposed to Assist.\n- The result of everything the voice does or looks up in your home.\n\nDevices you have not exposed are not sent. The history of your home is not sent unless you turn that on in the settings afterwards. Outside a call, the only contact with OpenRouter is the check of your key. Nothing is sent to the developer of Constellation.\n\nWhat OpenRouter and the model's company keep, and for how long, is set by their privacy policies and by the settings of your OpenRouter account.",
         "data": {
           "api_key": "OpenRouter API key"
         },
@@ -46,13 +46,14 @@
     "step": {
       "init": {
         "title": "Call settings",
-        "description": "Changes apply from the next call. Turning off house control or the option for locks, alarms and garage doors, or turning on the limit to administrators, takes effect at once.",
+        "description": "Changes apply from the next call. Turning off house control, history or the option for locks, alarms and garage doors, or turning on the limit to administrators, takes effect at once.",
         "data": {
           "model": "Model",
           "voice": "Voice",
           "prompt": "Personality",
           "house_control": "House control",
           "allow_protected": "Allow locks, alarms and garage doors",
+          "history": "Let the voice read the history of your home",
           "max_call_minutes": "Longest call",
           "silence_seconds": "Hang up on silence",
           "daily_minutes": "Daily limit",
@@ -64,6 +65,7 @@
           "prompt": "Instructions for how the assistant talks and behaves.",
           "house_control": "When on, the voice can read and control the devices you have exposed to Assist. When off, it only talks. Home Assistant exposes switches and covers by default, including relays that open a door, so check the list before your first call.",
           "allow_protected": "Turning this on lets the voice operate exposed locks, alarm panels, and garage, gate and door covers, plus scripts, scenes and automations that use them or whose targets cannot be worked out. While it is off, everything on the same device as a lock, alarm panel or garage, gate or door cover is protected too, such as the light on a garage door opener.",
+          "history": "When on, the voice can look up what happened in your home and what caused it, up to 10 days back: when the devices you have exposed to Assist changed, and the names of the automations, scripts and people behind each change. Whatever it looks up is sent to OpenRouter and the model's company, like the rest of the call. History shows more than the current state does, such as when a door was opened and when someone was home, so leave this off unless you are comfortable with that leaving your home. Devices you have not exposed are left out. House control has to be on.",
           "max_call_minutes": "A call ends when it reaches this length.",
           "silence_seconds": "A call ends when you have not spoken and the voice has not replied for this long.",
           "daily_minutes": "Total call minutes per day for the whole house. Set to 0 for no limit.",

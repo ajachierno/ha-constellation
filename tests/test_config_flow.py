@@ -1,5 +1,6 @@
 """Setup, options and reauthentication flows."""
 
+import json
 import logging
 from pathlib import Path
 
@@ -10,10 +11,11 @@ from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.constellation import realtime
-from custom_components.constellation.const import DOMAIN
+from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
 
 pytestmark = pytest.mark.usefixtures("integration")
 
+COMPONENT = Path(realtime.__file__).parent
 KEY = "test-key-good"
 NEW_KEY = "test-key-new"
 
@@ -22,6 +24,7 @@ DEFAULTS = {
     "voice": "marin",
     "house_control": True,
     "allow_protected": False,
+    "history": False,
     "max_call_minutes": 10,
     "silence_seconds": 120,
     "daily_minutes": 60,
@@ -149,6 +152,7 @@ async def test_options_flow_saves_every_option(hass: HomeAssistant):
         "prompt": "Talk like a butler.",
         "house_control": False,
         "allow_protected": True,
+        "history": True,
         "max_call_minutes": 30,
         "silence_seconds": 30,
         "daily_minutes": 0,
@@ -169,6 +173,7 @@ async def test_options_left_alone_keep_their_values(hass: HomeAssistant):
         voice="cedar",
         house_control=False,
         allow_protected=True,
+        history=True,
         max_call_minutes=5,
         silence_seconds=45,
         daily_minutes=15,
@@ -296,3 +301,35 @@ def test_english_translation_is_a_copy_of_the_strings():
     strings = (folder / "strings.json").read_bytes()
 
     assert (folder / "translations" / "en.json").read_bytes() == strings
+
+
+def test_setup_says_what_is_sent_and_where():
+    """A stranger reads this before giving a key, so it has to name everything."""
+    strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+    text = strings["config"]["step"]["user"]["description"]
+    for said in (
+        "What is sent, and where",
+        "OpenRouter",
+        "OpenAI",
+        "microphone",
+        "names, areas and states",
+        "exposed to Assist",
+        "history of your home is not sent unless you turn that on",
+        "Nothing is sent to the developer",
+    ):
+        assert said in text
+
+
+def test_history_option_explains_its_privacy_cost_on_screen():
+    strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+    init = strings["options"]["step"]["init"]
+    assert "history" in init["data"]["history"]
+    text = init["data_description"]["history"]
+    for said in (
+        "sent to OpenRouter",
+        "when someone was home",
+        "leave this off unless",
+        "not exposed are left out",
+    ):
+        assert said in text
+    assert DEFAULT_OPTIONS["history"] is False

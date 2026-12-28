@@ -13,9 +13,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.helpers.json import json_dumps
 
+from . import history
 from .access import current_options, may_call
 from .const import (
     CONF_ALLOW_PROTECTED,
+    CONF_HISTORY,
     CONF_HOUSE_CONTROL,
     DOMAIN,
     NAMED_DEVICE_PROMPT,
@@ -74,6 +76,9 @@ class HouseTools:
                     tool.name,
                     type(err).__name__,
                 )
+        if current_options(self._entry)[CONF_HISTORY]:
+            self.prompt += f"\n\n{history.PROMPT}"
+            self.definitions.append(history.DEFINITION)
 
     async def async_call(self, name: str, arguments: str) -> str:
         """Run a tool for the model. Returns its output, or an error, as JSON."""
@@ -90,7 +95,7 @@ class HouseTools:
     async def _async_call(self, name: str, arguments: str) -> Any:
         tools = self._api.tools if self._api else []
         tool = next((tool for tool in tools if tool.name == name), None)
-        if tool is None:
+        if tool is None and name != history.TOOL_NAME:
             return {"error": "There is no such tool."}
         try:
             args = json.loads(arguments or "{}")
@@ -104,6 +109,12 @@ class HouseTools:
             return {"error": "House control has been switched off."}
         if not may_call(self._entry, self._user):
             return {"error": "Only administrators can use this now."}
+        if tool is None:
+            # Read at use, so that turning history off also counts for a call
+            # that is running.
+            if not options[CONF_HISTORY]:
+                return {"error": "History has been switched off."}
+            return await history.async_get_history(self._hass, args)
         if not options[CONF_ALLOW_PROTECTED]:
             refusal = await refusal_for(self._hass, self._context, tool, args)
             if refusal is not None:
