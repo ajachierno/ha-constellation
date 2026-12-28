@@ -24,7 +24,8 @@
     },
     "error": {
       "invalid_auth": "OpenRouter did not accept this key.",
-      "cannot_connect": "Could not reach OpenRouter. Check the internet connection and try again."
+      "cannot_connect": "Could not reach OpenRouter. Check the internet connection and try again.",
+      "busy": "OpenRouter is busy right now. Try again in a moment."
     },
     "abort": {
       "reauth_successful": "The new key has been saved."
@@ -34,7 +35,7 @@
     "step": {
       "init": {
         "title": "Call settings",
-        "description": "Changes apply from the next call.",
+        "description": "Changes apply from the next call. Turning off house control or the option for locks, alarms and garage doors, or turning on the limit to administrators, takes effect at once.",
         "data": {
           "model": "Model",
           "voice": "Voice",

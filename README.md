@@ -38,7 +38,7 @@ Once Constellation is accepted into the default catalog, you can skip steps 2 an
 
 The key is stored in Home Assistant and is not sent to the dashboard. Setup checks that OpenRouter accepts the key. It does not check for credit or realtime access, so a problem with those shows up on the first call.
 
-To change how calls behave, open the integration's settings. Changes apply from the next call.
+To change how calls behave, open the integration's settings. Changes apply from the next call. Turning off "House control" or "Allow locks, alarms and garage doors", or turning on "Administrators only", takes effect at once, also for what the voice may do in calls that are running.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
@@ -132,10 +132,10 @@ At the time of writing, OpenRouter's [realtime documentation](https://openrouter
 Three settings limit what calls can cost:
 
 - Longest call: 10 minutes by default.
-- Hang up on silence: 120 seconds by default. The time does not run while you or the voice are speaking.
+- Hang up on silence: 120 seconds by default. The time does not run while you or the voice are speaking, or while the voice is carrying out a request.
 - Daily limit: 60 minutes by default, shared by everyone. It resets at midnight in Home Assistant's time zone.
 
-A call also ends after 10 seconds without any audio from the microphone. One screen holds one call at a time, but several screens can be in calls at once, and all of them count towards the daily limit.
+A call also ends after 10 seconds without any audio from the microphone. One screen holds one call at a time. Up to three calls can run at once in the whole house, and all of them count towards the daily limit. A user has to wait two seconds between starting calls.
 
 ## Microphone
 
@@ -210,6 +210,7 @@ The integration has not yet been run in a real Home Assistant or on a live call.
 | --- | --- |
 | OpenRouter did not accept this key. | Check that you copied the whole key, or create a new one. |
 | Could not reach OpenRouter. Check the internet connection and try again. | Check that Home Assistant can reach the internet. |
+| OpenRouter is busy right now. Try again in a moment. | Wait a minute. OpenRouter limits how often a key can connect, and its models can be full. |
 | Constellation is not set up | Add the integration. See [Set up](#set-up). |
 | Calls are limited to administrators | Sign in as an administrator, or turn off "Administrators only". |
 | The microphone needs a secure (https) connection | Open Home Assistant at an https address. See [Microphone](#microphone). |
@@ -218,20 +219,19 @@ The integration has not yet been run in a real Home Assistant or on a live call.
 | No microphone was found. Connect one and try again. | Connect a microphone. |
 | The microphone could not be started. Close other apps that use it and try again. | Close other apps that use the microphone. |
 | The browser did not let the sound start. Tap to try again. | Tap the card again. |
-| The last call started only just now. Try again in a moment. | Wait a few seconds. |
+| A call started only just now, or too many are running. Try again in a moment. | Wait a few seconds. If it stays, end a call on another screen. |
 | The call reached the longest time allowed. Tap to start another. | Raise "Longest call" if you need longer calls. |
 | Nobody spoke for a while, so the call ended. Tap to start another. | Raise "Hang up on silence" if calls end too soon. |
 | The call minutes for today are used up. Try again tomorrow, or ask an administrator to raise the limit. | Raise "Daily limit", or wait until tomorrow. |
 | OpenRouter did not accept the saved key. An administrator has to enter a new one. | Enter a new key when Home Assistant asks for one on the integrations page. |
 | The OpenRouter key has no access to live voice models. An administrator has to enter one that does. | Use a key with realtime access, see [Requirements](#requirements). To replace the key, delete the integration and add it again. That resets every setting to its default. |
 | The OpenRouter account is out of credit. Add credit at openrouter.ai and try again. | Add credit. See [Cost and limits](#cost-and-limits). |
-| Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later. | Check the connection. OpenRouter may also be busy or down. |
+| Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later. | Check the connection. OpenRouter may also be down. |
 | OpenRouter ended the call. Tap to start another. | Start a new call. If it keeps happening, check the Home Assistant log. |
 | Home Assistant stopped the call. Try again in a moment. | Wait for Home Assistant or the integration to finish restarting. |
 | Another call started on this screen, so this one ended. | Keep to one call per screen. |
 | No sound came from this device for a while. Keep the page open during a call, and tap to try again. | Keep the page open and the screen on. |
 | The microphone stopped working. Check it, then tap to try again. | Check the microphone. A phone call or lock screen can also cause this. |
-| This version of Constellation does not work with this version of Home Assistant. Update Constellation. | Update Constellation. |
 | The connection to Home Assistant was lost. Try again once it is back. | Check the network between this device and Home Assistant. |
 | Something went wrong with the call. Tap to try again. | Try again, and check the Home Assistant log. |
 | Something went wrong in this card. Reload the page to try again. | Reload the page. |

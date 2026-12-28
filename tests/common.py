@@ -1,7 +1,6 @@
 """Small helpers shared by the tests."""
 
 import asyncio
-import json
 from collections.abc import Callable
 
 import pytest
@@ -9,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
 from custom_components.constellation.const import DOMAIN
+from tests.fake_openrouter import response_done, tool_call
 
 
 def about(seconds: float):
@@ -31,13 +31,12 @@ async def until(condition: Callable[[], object]) -> None:
             await asyncio.sleep(0.005)
 
 
-def tool_call(name: str, args: dict | str, call_id: str = "call_1") -> dict:
-    return {
-        "type": "response.function_call_arguments.done",
-        "name": name,
-        "call_id": call_id,
-        "arguments": args if isinstance(args, str) else json.dumps(args),
-    }
+async def use_tool(
+    socket, name: str, args: dict | str, call_id: str = "call_1"
+) -> None:
+    """Have the model call a tool, in a response that is then completed."""
+    await socket.push(tool_call(name, args, call_id))
+    await socket.push(response_done())
 
 
 class StubTool(llm.Tool):

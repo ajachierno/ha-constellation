@@ -9,8 +9,15 @@ from typing import Any
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
-from .const import CONF_DAILY_MIN, CONF_MAX_CALL_MIN, CONF_SILENCE_S
+from .const import AUDIO_RATE, CONF_DAILY_MIN, CONF_MAX_CALL_MIN, CONF_SILENCE_S
 from .usage import Usage
+
+# Audio from OpenRouter, as the base64 text it comes in. That is a third longer
+# than the 16-bit sound in it.
+CHARS_PER_S = AUDIO_RATE * 2 * 4 / 3
+# How long after we send it the card may start to play the first piece of a
+# reply. It waits 0.1 seconds itself, and the rest is for the way there.
+PLAY_DELAY_S = 0.5
 
 # An open card never stops sending audio, not even while nobody speaks. After
 # this long without any, it is gone, and the call ends.
@@ -36,8 +43,12 @@ class CallTimers:
         self._options = options
         self._expired = expired
         self._card_seen_at = 0.0
-        # Who is talking. While anyone is, there is no silence to time.
-        self._talking: set[str] = set()
+        # Who is talking or at work. While anyone is, there is no silence to
+        # time.
+        self._active: set[str] = set()
+        # When the card has played all of the reply it was sent. We can't hear
+        # it, so this is an estimate, and rather too late than too early.
+        self._played_at = 0.0
         # What to call to cancel each running timer, by its reason.
         self._running: dict[str, CALLBACK_TYPE] = {}
 
@@ -54,23 +65,42 @@ class CallTimers:
 
     @callback
     def talk_started(self, who: str) -> None:
-        """Hold the silence timer while the user or the voice is talking.
+        """Hold the silence timer while the user or the voice talks.
 
-        If the end of it never comes, the other limits still end the call.
+        Or while a tool is at work. If the end of it never comes, the other
+        limits still end the call.
         """
-        self._talking.add(who)
+        self._active.add(who)
         if cancel := self._running.pop("silence", None):
             cancel()
 
     @callback
     def talk_ended(self, who: str) -> None:
-        """Start the silence over, unless the other one is still talking."""
-        self._talking.discard(who)
-        if not self._talking:
+        """Start the silence over, unless another one is still active."""
+        self._active.discard(who)
+        if not self._active:
             self._restart_silence()
 
+    @callback
+    def speech_sent(self, data: str) -> None:
+        """Take note of reply audio, base64 PCM16, that the card gets to play.
+
+        It comes faster than it plays, so the voice is heard long after
+        OpenRouter is done with it.
+        """
+        starts_at = max(self._played_at, self._hass.loop.time() + PLAY_DELAY_S)
+        self._played_at = starts_at + len(data) / CHARS_PER_S
+        if "silence" in self._running:
+            self._restart_silence()
+
+    @callback
+    def speech_cut(self) -> None:
+        """Take note that the card has been told to stop playing."""
+        self._played_at = 0.0
+
     def _restart_silence(self) -> None:
-        self._set("silence", self._options[CONF_SILENCE_S])
+        still_playing = max(0.0, self._played_at - self._hass.loop.time())
+        self._set("silence", still_playing + self._options[CONF_SILENCE_S])
 
     @callback
     def card_seen(self) -> None:

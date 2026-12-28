@@ -19,14 +19,13 @@ from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .access import current_options
 from .const import (
-    CONF_ALLOW_PROTECTED,
     CONF_DAILY_MIN,
     CONF_HOUSE_CONTROL,
     CONF_MODEL,
     CONF_PROMPT,
     CONF_VOICE,
-    DEFAULT_OPTIONS,
 )
 from .outbox import Outbox
 from .realtime import EVENTS, RealtimeError, connect, parse_event, session_update
@@ -40,15 +39,29 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long OpenRouter gets to say goodbye before the connection is cut.
 CLOSE_S = 3
+# How long it gets to say why, once nothing more can be sent to it.
+LAST_WORD_S = 1
 MAX_ERRORS_LOGGED = 5
 
 # Error types and codes after which there is no credit to go on with.
-_NO_BALANCE = re.compile(r"quota|credit|billing|payment|^402$")
+_NO_BALANCE = re.compile(r"quota|credit|billing|budget|payment|^402$")
 _PLAIN_TAG = re.compile(r"[a-z0-9_.]{1,40}")
+# After these, the rest of the event still counts. OpenRouter has two more that
+# leave the session open, unsupported_option and unpriced_option, but then it
+# has taken nothing of the event. If that is our settings, the call can't go on.
+_HARMLESS = {"session_option_ignored"}
+
+_CLOSED = {aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED}
 
 
 class Call:
-    """A voice call. ``send`` gets every message for the card, "ended" last."""
+    """A voice call. ``send`` gets every message for the card, "ended" last.
+
+    That one has the reason. The card has a sentence for each of these: user,
+    replaced, stopped, max_length, silence, daily_limit, no_audio, the codes of
+    RealtimeError (key_rejected, no_realtime_access, no_balance, busy and
+    unreachable), upstream_closed, and failed for an error of our own.
+    """
 
     def __init__(
         self,
@@ -63,9 +76,10 @@ class Call:
         self._user = user
         self._send = send
         self._key: str = entry.data[CONF_API_KEY]
-        # Changes made during the call are for the next one.
-        self._options = DEFAULT_OPTIONS | entry.options
-        self._tools = HouseTools(hass, user.id, self._options[CONF_ALLOW_PROTECTED])
+        # Changes made during the call are for the next one. The tools don't use
+        # these: what is allowed can change at any time.
+        self._options = current_options(entry)
+        self._tools = HouseTools(hass, entry, user)
         self._timers = CallTimers(hass, self._data.usage, self._options, self._end_soon)
 
         self._task: asyncio.Task[None] | None = None
@@ -79,7 +93,13 @@ class Call:
         self._responding = False
         # The user spoke over the reply, so the rest of it is not passed on.
         self._cut = False
+        self._user_speaks = False
+        # The user has stopped, and OpenRouter makes the reply by itself.
+        self._reply_comes = False
+        # The model has to be asked to go on, as soon as that is possible.
         self._wants_reply = False
+        # What the model wants to call once its response is completed.
+        self._tool_calls: list[dict[str, Any]] = []
         self._tools_running = 0
         self._phase = "connecting"
         self._shown = ""
@@ -149,7 +169,7 @@ class Call:
 
     async def _run(self) -> None:
         """Hold the connection to OpenRouter for as long as the call lasts."""
-        reason = "unreachable"
+        reason = "failed"
         try:
             if self._options[CONF_HOUSE_CONTROL]:
                 await self._tools.async_load()
@@ -158,12 +178,11 @@ class Call:
                 self._key,
                 self._options[CONF_MODEL],
             )
-            reason = "upstream_closed"
             try:
                 self._on_open()
                 async with asyncio.TaskGroup() as group:
                     writer = group.create_task(self._write(ws))
-                    await self._read(ws)
+                    reason = await self._read(ws)
                     writer.cancel()
             finally:
                 await _close(ws)
@@ -174,12 +193,13 @@ class Call:
         except RealtimeError as err:
             reason = err.code
         except Exception as err:
+            reason = "failed"
             if isinstance(err, ExceptionGroup):
                 err = err.exceptions[0]
             # Its text could quote the key or something that was said.
             _LOGGER.error("A voice call failed: %s", type(err).__name__)
         self._finish(reason)
-        if reason == "key_rejected":
+        if reason in ("key_rejected", "no_realtime_access"):
             # Not at the top, because that module imports this one.
             from . import start_reauth
 
@@ -205,14 +225,27 @@ class Call:
                 event = await self._outbox.next()
                 await ws.send_json(event)
         except ConnectionError:
+            # The reader normally finds out as well, and it can tell why. It
+            # then cancels this.
+            await asyncio.sleep(LAST_WORD_S)
             self._finish("upstream_closed")
 
-    async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
-        async for message in ws:
+    async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> str:
+        """Handle events until the socket closes. Returns why it did."""
+        while not self._ended:
+            message = await ws.receive()
             if message.type is aiohttp.WSMsgType.TEXT:
                 self._receive(message.data)
-            if self._ended:
-                return
+            elif message.type in _CLOSED:
+                # The code is also in ws.close_code, but there a failure to
+                # answer the close takes its place.
+                if (
+                    message.data == aiohttp.WSCloseCode.POLICY_VIOLATION
+                    and "budget" in _text(message.extra)
+                ):
+                    return "no_balance"
+                break
+        return "upstream_closed"
 
     @callback
     def _receive(self, raw: str) -> None:
@@ -246,7 +279,7 @@ class Call:
     def _on_response_created(self, event: dict[str, Any]) -> None:
         self._timers.talk_started("voice")
         self._configured = self._responding = True
-        self._cut = False
+        self._cut = self._reply_comes = False
         self._show("thinking")
 
     @callback
@@ -256,19 +289,22 @@ class Call:
         self._responding = self._cut = False
         if not cut:
             self._send({"type": "reply_end"})
-        details = _dict(_dict(event.get("response")).get("status_details"))
+        response = _dict(event.get("response"))
+        tool_calls = self._take_tool_calls(response)
+        details = _dict(response.get("status_details"))
         if details.get("error") and self._failed(details["error"]):
             return
-        if self._wants_reply and not self._tools_running:
-            self._ask_for_reply()
-        elif not cut:
+        if tool_calls:
+            self._use_tools(tool_calls)
+        elif not self._ask_for_reply() and not cut:
             # After a cut the user is speaking, or waits for the next reply.
             self._show("ready")
 
     @callback
     def _on_audio(self, event: dict[str, Any]) -> None:
         if (data := _text(event.get("delta"))) and not self._cut:
-            self._send_speech({"type": "audio", "data": data})
+            if self._send_speech({"type": "audio", "data": data}):
+                self._timers.speech_sent(data)
             self._show("speaking")
 
     @callback
@@ -277,43 +313,75 @@ class Call:
             self._send_speech({"type": "words", "text": text})
 
     @callback
-    def _send_speech(self, message: dict[str, Any]) -> None:
+    def _send_speech(self, message: dict[str, Any]) -> bool:
         """Send a piece of the reply, unless the card may have stopped reading."""
-        if self._timers.card_listens:
-            self._send(message)
+        if not self._timers.card_listens:
+            return False
+        self._send(message)
+        return True
 
     @callback
     def _on_speech_started(self, event: dict[str, Any]) -> None:
         self._timers.talk_started("user")
+        self._timers.speech_cut()
         self._cut = self._responding
+        self._user_speaks = True
+        # The reply to what the user says now is for the tools as well.
+        self._reply_comes = self._wants_reply = False
         self._send({"type": "interrupt"})
         self._show("hearing")
 
     @callback
     def _on_speech_stopped(self, event: dict[str, Any]) -> None:
         self._timers.talk_ended("user")
+        self._user_speaks = False
+        self._reply_comes = not self._responding
         self._show("thinking")
 
     @callback
     def _on_tool_call(self, event: dict[str, Any]) -> None:
-        self._tools_running += 1
+        # Not to be run before the response is completed: until then the user
+        # can take it back.
+        self._tool_calls.append(event)
+
+    @callback
+    def _take_tool_calls(self, response: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return what to run now that a response is over, and forget the rest."""
+        done = _text(response.get("id"))
+        ours, others = [], []
+        for call in self._tool_calls:
+            its = _text(call.get("response_id"))
+            (ours if not its or not done or its == done else others).append(call)
+        self._tool_calls = others
+        # Without a status there is nothing against it.
+        return ours if response.get("status") in (None, "completed") else []
+
+    @callback
+    def _use_tools(self, tool_calls: list[dict[str, Any]]) -> None:
+        # All of them count before the first one starts, as that can be done at
+        # once.
+        self._tools_running += len(tool_calls)
+        self._timers.talk_started("tools")
         self._show()
-        # Its own task, not tied to the call: what the user asked for is still
-        # finished when they hang up right after.
-        self._hass.async_create_background_task(
-            self._use_tool(
-                _text(event.get("name")),
-                _text(event.get("arguments")),
-                _text(event.get("call_id")),
-            ),
-            "constellation tool",
-        )
+        for call in tool_calls:
+            # Its own task, not tied to the call: what the user asked for is
+            # still finished when they hang up right after.
+            self._hass.async_create_background_task(
+                self._use_tool(
+                    _text(call.get("name")),
+                    _text(call.get("arguments")),
+                    _text(call.get("call_id")),
+                ),
+                "constellation tool",
+            )
 
     async def _use_tool(self, name: str, arguments: str, call_id: str) -> None:
         try:
             output = await self._tools.async_call(name, arguments)
         finally:
             self._tools_running -= 1
+            if not self._tools_running and not self._ended:
+                self._timers.talk_ended("tools")
         if self._ended:
             return
         self._emit(
@@ -326,27 +394,40 @@ class Call:
                 },
             }
         )
-        # A reply can't be asked for while one is still being made. Nor while
-        # another tool is at work, or the model would speak now and say it all
-        # again afterwards.
-        if self._responding or self._tools_running:
-            self._wants_reply = True
+        # When the user stops speaking, a reply comes without being asked for.
+        self._wants_reply = not self._user_speaks
+        if not self._ask_for_reply():
             self._show()
-        else:
-            self._ask_for_reply()
 
     @callback
-    def _ask_for_reply(self) -> None:
+    def _ask_for_reply(self) -> bool:
+        """Have the model go on after a tool, if it should and can. Or later.
+
+        It can't while a reply is being made or about to be. Nor should it while
+        another tool is at work, or the model would speak now and say it all
+        again afterwards.
+        """
+        if (
+            not self._wants_reply
+            or self._responding
+            or self._reply_comes
+            or self._tools_running
+        ):
+            return False
         # From now on, not from response.created, so that another tool's output
         # can't ask again. This one reply answers for every output so far.
         self._responding = True
         self._wants_reply = False
         self._emit({"type": EVENTS["responseCreate"]})
-        self._show(None if self._phase == "hearing" else "thinking")
+        self._show("thinking")
+        return True
 
     @callback
     def _on_error(self, event: dict[str, Any]) -> None:
-        if not self._failed(event.get("error")) and not self._configured:
+        error = _dict(event.get("error"))
+        if (code := _text(error.get("code"))) in _HARMLESS:
+            self._log_error(code)
+        elif not self._failed(error) and not self._configured:
             # Going on would mean a paid call without the owner's prompt and
             # tools.
             self._finish("upstream_closed")
@@ -357,13 +438,17 @@ class Call:
         tags = [str(_dict(error).get(name)) for name in ("type", "code")]
         # Anything but a short plain word could be a message, so it is left out.
         tags = [tag for tag in tags if _PLAIN_TAG.fullmatch(tag)]
-        self._errors += 1
-        if self._errors <= MAX_ERRORS_LOGGED:
-            _LOGGER.warning("OpenRouter reported an error: %s", " ".join(tags))
+        self._log_error(" ".join(tags))
         if not any(_NO_BALANCE.search(tag) for tag in tags):
             return False
         self._finish("no_balance")
         return True
+
+    @callback
+    def _log_error(self, tags: str) -> None:
+        self._errors += 1
+        if self._errors <= MAX_ERRORS_LOGGED:
+            _LOGGER.warning("OpenRouter reported an error: %s", tags)
 
 
 async def _close(ws: aiohttp.ClientWebSocketResponse) -> None:

@@ -3,6 +3,9 @@
 Tests ask for the ``fake_openrouter`` fixture (in conftest.py). It starts this
 server and points ``realtime.REALTIME_URL`` and ``realtime.KEY_CHECK_URL`` at it.
 
+The statuses, codes and event fields that the tests use are the ones in
+OpenRouter's realtime guide, read in December 2026.
+
 Set before the request:
     upgrade_status   reject the websocket upgrade with this HTTP status
     upgrade_hang     never answer the websocket upgrade
@@ -22,7 +25,8 @@ A socket records:
 and has these methods:
     await next_event()          the next unread event from the client
     await push(event)           send a dict as JSON, or a str exactly as given
-    await close(code=1000)      close from the server side; returns at once
+    await close(code=1000, reason="")
+                                close from the server side; returns at once
     await wait_client_closed()  until the client closes its end
     await wait_closed()         until it is closed, whoever did it
 
@@ -45,6 +49,39 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from aiohttp.test_utils import TestServer
 
 WAIT_S = 5
+
+# What a refused upgrade says in error.metadata.realtime_error_code.
+REALTIME_ERROR_CODES = {429: "rate_limited", 503: "provider_unavailable"}
+
+
+def response_created(response_id: str = "resp_1") -> dict[str, Any]:
+    """The model begins a response."""
+    response = {"id": response_id, "status": "in_progress"}
+    return {"type": "response.created", "response": response}
+
+
+def response_done(
+    response_id: str = "resp_1", status: str = "completed", **fields: Any
+) -> dict[str, Any]:
+    """A response is over: completed, cancelled, failed or incomplete."""
+    response = {"id": response_id, "status": status, **fields}
+    return {"type": "response.done", "response": response}
+
+
+def tool_call(
+    name: str,
+    args: dict[str, Any] | str,
+    call_id: str = "call_1",
+    response_id: str = "resp_1",
+) -> dict[str, Any]:
+    """The model wants a function run, once the response is completed."""
+    return {
+        "type": "response.function_call_arguments.done",
+        "response_id": response_id,
+        "call_id": call_id,
+        "name": name,
+        "arguments": args if isinstance(args, str) else json.dumps(args),
+    }
 
 
 class FakeSocket:
@@ -71,10 +108,11 @@ class FakeSocket:
     async def push(self, event: dict[str, Any] | str) -> None:
         await self._ws.send_str(event if isinstance(event, str) else json.dumps(event))
 
-    async def close(self, code: int = WSCloseCode.OK) -> None:
+    async def close(self, code: int = WSCloseCode.OK, reason: str = "") -> None:
         # In a task, because close() waits for the client to answer and the
         # test may not read from its socket until this returns.
-        self.closing = asyncio.create_task(self._ws.close(code=code))
+        closing = self._ws.close(code=code, message=reason.encode())
+        self.closing = asyncio.create_task(closing)
 
     async def wait_client_closed(self) -> None:
         await asyncio.wait_for(self._client_closed.wait(), WAIT_S)
@@ -174,7 +212,11 @@ class FakeOpenRouter:
             await self._stopping.wait()
             return web.Response(status=503)
         if self.upgrade_status is not None:
-            return web.Response(status=self.upgrade_status)
+            code = REALTIME_ERROR_CODES.get(self.upgrade_status)
+            error = {"code": self.upgrade_status, "message": "Refused"}
+            if code:
+                error["metadata"] = {"realtime_error_code": code}
+            return web.json_response({"error": error}, status=self.upgrade_status)
         ws = web.WebSocketResponse(timeout=1)
         await ws.prepare(request)
         socket = FakeSocket(ws, request)

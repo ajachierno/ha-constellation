@@ -337,7 +337,7 @@ describe('a call', () => {
 
   it.each([
     ...['max_length', 'silence', 'daily_limit', 'key_rejected', 'no_realtime_access', 'no_balance'],
-    ...['unreachable', 'upstream_closed', 'stopped', 'replaced', 'no_audio'],
+    ...['unreachable', 'upstream_closed', 'stopped', 'replaced', 'no_audio', 'busy', 'failed'],
   ])('ends with a sentence for %s', async (reason) => {
     const card = await calling();
     hass.connection.event({ type: 'ended', reason });

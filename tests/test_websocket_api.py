@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components import constellation
 from custom_components.constellation import session
 from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
-from tests.common import SlowTool, about, settle, tool_call, until
+from tests.common import SlowTool, about, settle, until, use_tool
 
 pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
@@ -213,7 +213,7 @@ async def test_end_during_a_tool(
     data = entry.runtime_data
     client = await hass_ws_client(hass)
     call, socket = await start_call(client, fake_openrouter)
-    await socket.push(tool_call("test__slow", {}))
+    await use_tool(socket, "test__slow", {})
     await next_events(client, call, {"type": "state", "state": "working"})
     if how == "unload":
         assert await hass.config_entries.async_unload(entry.entry_id)
@@ -273,10 +273,57 @@ async def test_starts_right_after_each_other_are_refused(
     assert result["error"]["code"] == "too_many_requests"
     assert fake_openrouter.upgrades == 1
 
-    # Another connection has its own count, and time heals this one.
-    await start_call(await hass_ws_client(hass), fake_openrouter)
+    # Time heals it.
     clock.tick(1.1)
     await start_call(client, fake_openrouter)
+
+
+async def test_new_connection_does_not_get_around_the_wait(
+    hass, clock, set_up, hass_ws_client, hass_read_only_access_token, fake_openrouter
+):
+    entry = await set_up()
+    await start_call(await hass_ws_client(hass), fake_openrouter)
+    [running] = entry.runtime_data.calls
+    clock.tick(1)
+    other = await hass_ws_client(hass)
+    result = await ask(other, "constellation/call")
+    assert result["error"]["code"] == "too_many_requests"
+    assert entry.runtime_data.calls == {running}
+    assert fake_openrouter.upgrades == 1
+
+    # Somebody else doesn't have to wait.
+    someone = await hass_ws_client(hass, hass_read_only_access_token)
+    await start_call(someone, fake_openrouter)
+    clock.tick(1.1)
+    await start_call(other, fake_openrouter)
+
+
+async def test_only_so_many_calls_at_once(
+    hass, clock, set_up, hass_ws_client, fake_openrouter
+):
+    entry = await set_up()
+    clients = [await hass_ws_client(hass) for _ in range(4)]
+    started = []
+    for client in clients[:3]:
+        started.append(await start_call(client, fake_openrouter))
+        clock.tick(2.1)
+    result = await ask(clients[3], "constellation/call")
+    assert result["error"]["code"] == "too_many_requests"
+    assert len(entry.runtime_data.calls) == 3
+    assert fake_openrouter.upgrades == 3
+    assert not any(socket.closed for _, socket in started)
+
+    # One that takes the place of another is no extra call.
+    await start_call(clients[2], fake_openrouter)
+    await started[2][1].wait_client_closed()
+    assert len(entry.runtime_data.calls) == 3
+
+    # The end of one makes room.
+    first = started[0][0]
+    assert (await ask(clients[0], "unsubscribe_events", subscription=first))["success"]
+    clock.tick(2.1)
+    await start_call(clients[3], fake_openrouter)
+    assert len(entry.runtime_data.calls) == 3
 
 
 async def test_ended_calls_are_let_go(
@@ -307,17 +354,18 @@ async def test_two_connections_hold_two_calls(
     usage = entry.runtime_data.usage
     one, two = await hass_ws_client(hass), await hass_ws_client(hass)
     first, first_socket = await start_call(one, fake_openrouter)
+    clock.tick(3)
     second, second_socket = await start_call(two, fake_openrouter)
     assert len(entry.runtime_data.calls) == 2
-    clock.tick(6)
+    clock.tick(3)
     assert (await ask(one, "unsubscribe_events", subscription=first))["success"]
     await first_socket.wait_client_closed()
-    assert usage.seconds_today() == about(12)
+    assert usage.seconds_today() == about(9)
     assert not second_socket.closed
     clock.tick(3)
     assert (await ask(two, "unsubscribe_events", subscription=second))["success"]
     await second_socket.wait_client_closed()
-    assert usage.seconds_today() == about(15)
+    assert usage.seconds_today() == about(12)
 
 
 # audio
@@ -342,6 +390,29 @@ async def test_audio_for_someone_elses_call_is_ignored(
     assert await socket.next_event() == APPEND
 
 
+async def test_audio_that_names_no_call(
+    hass, clock, set_up, hass_ws_client, fake_openrouter
+):
+    """It is for the one call its connection has."""
+    await set_up()
+    one, two = await hass_ws_client(hass), await hass_ws_client(hass)
+    audio = {"type": "constellation/audio", "data": FRAME}
+    call, first = await start_call(one, fake_openrouter)
+    # This connection has none.
+    await two.send_json_auto_id(audio)
+    await two.send_json_auto_id({"type": "ping"})
+    assert (await two.receive_json(timeout=5))["type"] == "pong"
+    await one.send_json_auto_id(audio)
+    assert await first.next_event() == APPEND
+
+    # The one that was replaced is over, and stays among the subscriptions.
+    clock.tick(2.1)
+    _, second = await start_call(one, fake_openrouter)
+    await one.send_json_auto_id(audio)
+    assert await second.next_event() == APPEND
+    assert len([e for e in first.received if e == APPEND]) == 1
+
+
 async def test_malformed_audio_command_is_an_error(hass, set_up, hass_ws_client):
     await set_up()
     client = await hass_ws_client(hass)
@@ -359,12 +430,13 @@ async def test_unload_ends_every_call(
     data = entry.runtime_data
     one, two = await hass_ws_client(hass), await hass_ws_client(hass)
     first, first_socket = await start_call(one, fake_openrouter)
+    clock.tick(3)
     second, second_socket = await start_call(two, fake_openrouter)
-    clock.tick(8)
+    clock.tick(6)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     # Saved already, because a reload reads it again right after this.
-    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(16)
+    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(15)
     await next_events(one, first, ended("stopped"))
     await next_events(two, second, ended("stopped"))
     await first_socket.wait_client_closed()
@@ -375,7 +447,7 @@ async def test_unload_ends_every_call(
     assert (await ask(one, "constellation/call"))["error"]["code"] == "not_configured"
     assert not (await ask(one, "constellation/info"))["result"]["configured"]
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert entry.runtime_data.usage.seconds_today() == about(16)
+    assert entry.runtime_data.usage.seconds_today() == about(15)
 
 
 async def test_unload_while_connecting(hass, set_up, hass_ws_client, fake_openrouter):

@@ -70,7 +70,14 @@ async def test_user_step_creates_the_entry_with_default_options(
 
 
 @pytest.mark.parametrize(
-    ("status", "error"), [(401, "invalid_auth"), (500, "cannot_connect")]
+    ("status", "error"),
+    [
+        (401, "invalid_auth"),
+        (403, "invalid_auth"),
+        (429, "busy"),
+        (500, "cannot_connect"),
+        (503, "busy"),
+    ],
 )
 async def test_user_step_shows_why_the_key_check_failed(
     hass: HomeAssistant, fake_openrouter, status, error

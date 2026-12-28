@@ -172,7 +172,7 @@ function createPlayback(context: AudioContext, onQuiet: () => void) {
  * can do so while the start is still under way.
  */
 export async function startCall({ connection }: HomeAssistant, events: CallEvents, signal?: AbortSignal): Promise<() => void> {
-  /** The library writes the id of the command into the message it is given, and the frames have to name that id. */
+  /** The library writes the id of the command into the message it is given, but it does not promise to. */
   const command: Command = { type: 'constellation/call' };
   let unsubscribe: (() => Promise<void>) | undefined;
   let stream: MediaStream | undefined;
@@ -189,8 +189,10 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
   let heardAt = 0;
   function send(data: string): void {
     sentAt = performance.now();
+    // Frames that name no call are for the one that this connection has.
+    const call = typeof command.id === 'number' ? { call: command.id } : {};
     try {
-      connection.sendMessage({ type: 'constellation/audio', call: command.id, data });
+      connection.sendMessage({ type: 'constellation/audio', ...call, data });
     } catch {
       lost();
     }
@@ -361,8 +363,6 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
         };
         // Without `resubscribe: false` a connection that comes back would start a new call by itself.
         unsubscribe = await connection.subscribeMessage(onEvent, command, { resubscribe: false });
-        // Without it no frame would be taken, in a call that is already paid for.
-        if (typeof command.id !== 'number') finish('incompatible');
       }
     }
   } catch (error) {

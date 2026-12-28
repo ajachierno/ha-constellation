@@ -25,8 +25,13 @@ from custom_components.constellation import session, tools
 from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
 from custom_components.constellation.guard import REFUSAL
 from custom_components.constellation.session import Call
-from tests.common import SlowTool, StubTool, about, settle, tool_call, until
-from tests.fake_openrouter import FakeSocket
+from tests.common import SlowTool, StubTool, about, settle, until, use_tool
+from tests.fake_openrouter import (
+    FakeSocket,
+    response_created,
+    response_done,
+    tool_call,
+)
 
 pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
@@ -182,8 +187,9 @@ async def assert_over(hass, call, card, socket, reason, seconds=None) -> None:
     assert card.reasons == [reason]
 
 
-CREATED = {"type": "response.created", "response": {}}
-DONE = {"type": "response.done", "response": {"status": "completed"}}
+CREATED = response_created()
+DONE = response_done()
+CANCELLED = response_done(status="cancelled")
 
 
 async def tool_output(socket: FakeSocket, call_id: str = "call_1") -> dict:
@@ -238,7 +244,7 @@ async def test_house_control_off_sends_no_tools(house, make_call, fake_openroute
     assert settings["instructions"] == "Be brief."
 
     # A tool the model makes up all the same is not run.
-    await fake_openrouter.push(tool_call("intent__HassTurnOn", {"name": "light"}))
+    await use_tool(fake_openrouter, "intent__HassTurnOn", {"name": "light"})
     assert "error" in await tool_output(fake_openrouter.sockets[0])
     assert house["light"].turned_on == 0
 
@@ -348,7 +354,7 @@ async def test_slow_connection_keeps_the_latest_audio(clock, start_call, monkeyp
         clock.tick(0.5)
         call.append_audio(frame)
         await asyncio.sleep(0.005)
-    await socket.push(tool_call("no_such_tool", {}))
+    await use_tool(socket, "no_such_tool", {})
     await card.wait({"type": "state", "state": "thinking"})
     go.set()
     await until(lambda: len(socket.received) == 8)
@@ -413,7 +419,7 @@ async def test_rest_of_an_interrupted_reply_is_dropped(start_call):
         {"type": "response.output_audio.delta", "delta": "AAAA"},
         {"type": "input_audio_buffer.speech_started"},
         *late,
-        {"type": "response.done", "response": {"status": "cancelled"}},
+        CANCELLED,
         {"type": "input_audio_buffer.speech_stopped"},
         CREATED,
         {"type": "response.output_audio.delta", "delta": "BBBB"},
@@ -454,18 +460,75 @@ async def test_tool_runs_once_and_answers(hass, house, start_call):
     _, card, socket = await start_call()
     await socket.push(CREATED)
     await socket.push(tool_call("intent__HassTurnOn", {"name": "Kitchen light"}))
+    # The user can still take it back while the response is being made.
+    await handled(socket)
+    assert house["light"].turned_on == 0
+    assert "working" not in card.states
+
+    await socket.push(DONE)
     output = await tool_output(socket)
     assert output["response_type"] == "action_done"
     assert house["light"].turned_on == 1
     assert hass.states.get("light.kitchen_light").state == "on"
     assert hass.states.get("light.kitchen_light").context.user_id == "test-user"
 
-    # The reply is asked for once the response with the call is over.
-    await asyncio.sleep(0.02)
-    assert socket.received[-1]["type"] == "conversation.item.create"
-    await socket.push(DONE)
     assert await socket.next_event() == {"type": "response.create"}
     assert card.states[-2:] == ["working", "thinking"]
+    # Later responses don't run it again.
+    await push_all(card, socket, response_created("resp_2"), response_done("resp_2"))
+    assert house["light"].turned_on == 1
+
+
+@pytest.mark.parametrize("status", ["cancelled", "failed", "incomplete"])
+async def test_tools_of_a_response_that_was_not_completed(
+    house, start_call, clock, status
+):
+    """Such as "turn off the heating, no wait"."""
+    _, card, socket = await start_call()
+    light = tool_call("intent__HassTurnOn", {"name": "Kitchen light"})
+    await push_all(card, socket, CREATED, light, STARTED, response_done(status=status))
+    await push_all(card, socket, STOPPED, response_created("resp_2"))
+    await push_all(card, socket, response_done("resp_2"))
+    assert house["light"].turned_on == 0
+    assert "working" not in card.states
+    assert [event["type"] for event in socket.received] == ["session.update"]
+
+
+async def test_tools_run_for_their_own_response(start_call, add_tools):
+    one, two = SlowTool("test__one"), SlowTool("test__two")
+    one.go.set()
+    two.go.set()
+    add_tools(one, two)
+    _, card, socket = await start_call()
+    await push_all(
+        card,
+        socket,
+        CREATED,
+        tool_call("test__one", {}, "a", "resp_1"),
+        STARTED,
+        response_created("resp_2"),
+        tool_call("test__two", {}, "b", "resp_2"),
+        CANCELLED,
+        STOPPED,
+    )
+    assert not one.args + two.args
+    await socket.push(response_done("resp_2"))
+    assert await tool_output(socket, "b") == {"from": "test__two"}
+    assert not one.args
+
+
+@pytest.mark.parametrize("response", [{}, {"id": "resp_1"}, None])
+async def test_response_that_gives_no_status_counts_as_completed(
+    start_call, add_tools, response
+):
+    tool = SlowTool("test__tool")
+    tool.go.set()
+    add_tools(tool)
+    _, _, socket = await start_call()
+    await socket.push(tool_call("test__tool", {}))
+    await socket.push({"type": "response.done", "response": response})
+    assert await tool_output(socket) == {"from": "test__tool"}
+    assert len(tool.args) == 1
 
 
 async def test_two_tools_get_one_reply(start_call, add_tools):
@@ -493,7 +556,7 @@ async def test_two_tools_get_one_reply(start_call, add_tools):
     assert kinds.count("response.create") == 1
 
 
-async def test_two_tools_done_before_the_response_get_one_reply(start_call, add_tools):
+async def test_two_tools_done_at_once_get_one_reply(start_call, add_tools):
     one, two = SlowTool("test__one"), SlowTool("test__two")
     one.go.set()
     two.go.set()
@@ -503,11 +566,11 @@ async def test_two_tools_done_before_the_response_get_one_reply(start_call, add_
         CREATED,
         tool_call("test__one", {}, "a"),
         tool_call("test__two", {}, "b"),
+        DONE,
     ):
         await socket.push(event)
     await tool_output(socket, "a")
     await tool_output(socket, "b")
-    await socket.push(DONE)
     assert await socket.next_event() == {"type": "response.create"}
     await socket.push(CREATED)
     await socket.push(DONE)
@@ -516,21 +579,108 @@ async def test_two_tools_done_before_the_response_get_one_reply(start_call, add_
     assert kinds.count("response.create") == 1
 
 
-UNLOCK = tool_call("intent__HassTurnOff", {"name": "Front door"})
+def creates(socket: FakeSocket) -> int:
+    """How often a reply was asked for."""
+    return socket.received.count({"type": "response.create"})
+
+
+async def test_no_reply_is_asked_for_while_the_user_speaks(start_call, add_tools):
+    slow = SlowTool("test__slow")
+    add_tools(slow)
+    _, card, socket = await start_call()
+    await use_tool(socket, "test__slow", {})
+    await push_all(card, socket, STARTED)
+    slow.go.set()
+    assert await tool_output(socket) == {"from": "test__slow"}
+    assert card.states[-1] == "hearing"
+    # OpenRouter makes the reply by itself once they stop.
+    second = response_created("resp_2")
+    await push_all(card, socket, STOPPED, second, response_done("resp_2"))
+    assert creates(socket) == 0
+
+
+async def test_a_new_turn_drops_the_wish_for_a_reply(start_call, add_tools):
+    slow = SlowTool("test__slow")
+    add_tools(slow)
+    _, card, socket = await start_call()
+    await use_tool(socket, "test__slow", {})
+    # The tool is done during another response, so its reply has to wait.
+    await push_all(card, socket, response_created("resp_2"))
+    slow.go.set()
+    await tool_output(socket)
+    await push_all(card, socket, STARTED, response_done("resp_2", "cancelled"), STOPPED)
+    await push_all(card, socket, response_created("resp_3"), response_done("resp_3"))
+    assert creates(socket) == 0
+
+
+async def test_tool_done_just_before_the_reply_to_a_new_turn(start_call, add_tools):
+    """The user has stopped, and OpenRouter is about to reply."""
+    slow = SlowTool("test__slow")
+    add_tools(slow)
+    _, card, socket = await start_call()
+    await use_tool(socket, "test__slow", {})
+    await push_all(card, socket, STARTED, STOPPED)
+    slow.go.set()
+    await tool_output(socket)
+    await push_all(card, socket, response_created("resp_2"))
+    assert creates(socket) == 0
+    await socket.push(response_done("resp_2"))
+    assert await socket.next_event() == {"type": "response.create"}
+
+
+UNLOCK = ("intent__HassTurnOff", {"name": "Front door"})
 
 
 async def test_lock_is_refused(hass, house, start_call):
     _, _, socket = await start_call()
-    await socket.push(UNLOCK)
+    await use_tool(socket, *UNLOCK)
     assert await tool_output(socket) == {"error": REFUSAL}
     assert hass.states.get("lock.front_door").state == "locked"
 
 
 async def test_lock_opens_when_the_owner_allows_it(hass, house, start_call):
     _, _, socket = await start_call(allow_protected=True)
-    await socket.push(UNLOCK)
+    await use_tool(socket, *UNLOCK)
     assert "error" not in await tool_output(socket)
     assert hass.states.get("lock.front_door").state == "unlocked"
+
+
+def change_options(hass: HomeAssistant, **options) -> None:
+    [entry] = hass.config_entries.async_entries(DOMAIN)
+    hass.config_entries.async_update_entry(entry, options=entry.options | options)
+
+
+async def test_locks_are_refused_as_soon_as_the_option_is_off(hass, house, start_call):
+    call, _, socket = await start_call(allow_protected=True)
+    change_options(hass, allow_protected=False)
+    await use_tool(socket, *UNLOCK)
+    assert await tool_output(socket) == {"error": REFUSAL}
+    assert hass.states.get("lock.front_door").state == "locked"
+    # It is still the same call.
+    assert not call._ended
+
+
+async def test_tools_stop_as_soon_as_house_control_is_off(hass, house, start_call):
+    _, _, socket = await start_call()
+    change_options(hass, house_control=False)
+    await use_tool(socket, "intent__HassTurnOn", {"name": "Kitchen light"})
+    assert (await tool_output(socket)).keys() == {"error"}
+    assert house["light"].turned_on == 0
+
+
+@pytest.mark.parametrize("admin", [True, False])
+async def test_tools_stop_for_others_once_only_administrators_may_call(
+    hass, house, start_call, admin
+):
+    call, _, socket = await start_call()
+    if not admin:
+        users = await hass.auth.async_get_group("system-users")
+        call._user.groups = [users]
+        call._user.invalidate_cache()
+    change_options(hass, admin_only=True)
+    await use_tool(socket, "intent__HassTurnOn", {"name": "Kitchen light"})
+    assert ("error" in await tool_output(socket)) is not admin
+    assert house["light"].turned_on == int(admin)
 
 
 async def test_guard_sees_the_context_of_the_tools(hass, start_call, monkeypatch):
@@ -548,7 +698,7 @@ async def test_guard_sees_the_context_of_the_tools(hass, start_call, monkeypatch
     monkeypatch.setattr(llm, "async_get_api", get_api)
     monkeypatch.setattr(tools, "refusal_for", refusal)
     _, _, socket = await start_call()
-    await socket.push(tool_call("llm__GetDateTime", {}))
+    await use_tool(socket, "llm__GetDateTime", {})
     assert await tool_output(socket) == {"error": "Not this one."}
     [(context, name, args)] = checked
     assert context is fetched[0]
@@ -562,14 +712,14 @@ async def test_arguments_that_are_no_object(start_call, add_tools, args):
     tool = SlowTool("test__tool")
     add_tools(tool)
     _, _, socket = await start_call()
-    await socket.push(tool_call("test__tool", args))
+    await use_tool(socket, "test__tool", args)
     assert "error" in await tool_output(socket)
     assert not tool.args
 
 
 async def test_tool_without_arguments_can_leave_them_out(start_call):
     _, _, socket = await start_call()
-    await socket.push(tool_call("llm__GetDateTime", ""))
+    await use_tool(socket, "llm__GetDateTime", "")
     assert "date" in await tool_output(socket)
 
 
@@ -589,17 +739,17 @@ async def test_failing_tools_answer_with_an_error(start_call, add_tools, caplog)
         StubTool("test__unsendable", unsendable),
     )
     _, card, socket = await start_call()
-    await socket.push(tool_call("test__known", {}, "a"))
+    await use_tool(socket, "test__known", {}, "a")
     assert await tool_output(socket, "a") == {"error": "The kettle is offline"}
     assert await socket.next_event() == {"type": "response.create"}
-    await socket.push(tool_call("test__unknown", {}, "b"))
+    await use_tool(socket, "test__unknown", {}, "b")
     output = await tool_output(socket, "b")
     assert output.keys() == {"error"}
     assert "secret detail" not in output["error"] + caplog.text
     assert "RuntimeError" in caplog.text
-    await socket.push(tool_call("test__unsendable", {}, "c"))
+    assert await socket.next_event() == {"type": "response.create"}
+    await use_tool(socket, "test__unsendable", {}, "c")
     assert (await tool_output(socket, "c")).keys() == {"error"}
-    await socket.push(DONE)
     assert await socket.next_event() == {"type": "response.create"}
     assert not card.reasons
 
@@ -613,7 +763,9 @@ async def test_failing_tools_answer_with_an_error(start_call, add_tools, caplog)
         (401, "key_rejected"),
         (402, "no_balance"),
         (403, "no_realtime_access"),
+        (429, "busy"),
         (500, "unreachable"),
+        (503, "busy"),
     ],
 )
 async def test_refused_upgrade(hass, make_call, fake_openrouter, status, reason):
@@ -622,7 +774,8 @@ async def test_refused_upgrade(hass, make_call, fake_openrouter, status, reason)
     await call.start()
     await assert_over(hass, call, card, None, reason, seconds=0)
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
-    expected = [SOURCE_REAUTH] if reason == "key_rejected" else []
+    needs_key = reason in ("key_rejected", "no_realtime_access")
+    expected = [SOURCE_REAUTH] if needs_key else []
     assert [flow["context"]["source"] for flow in flows] == expected
 
 
@@ -633,7 +786,7 @@ async def test_unexpected_error_while_connecting(hass, make_call, monkeypatch, c
     monkeypatch.setattr(session, "connect", broken)
     call, card = await make_call()
     await call.start()
-    await assert_over(hass, call, card, None, "unreachable", seconds=0)
+    await assert_over(hass, call, card, None, "failed", seconds=0)
     assert "ValueError" in caplog.text
     assert KEY not in caplog.text
 
@@ -682,15 +835,35 @@ STARTED = {"type": "input_audio_buffer.speech_started"}
 STOPPED = {"type": "input_audio_buffer.speech_stopped"}
 
 
+@pytest.fixture(autouse=True)
+def handled_events(monkeypatch) -> None:
+    """Keep every message that a call has read. It handles each one at once."""
+    HANDLED.clear()
+    original = session.parse_event
+
+    def parse(raw: str):
+        HANDLED.append(raw)
+        return original(raw)
+
+    monkeypatch.setattr(session, "parse_event", parse)
+
+
+HANDLED: list[str] = []
+
+
+async def handled(socket: FakeSocket) -> None:
+    """Wait until the call has dealt with everything pushed so far."""
+    # An event that means nothing to it marks the end.
+    marker = json.dumps({"type": "test.marker", "number": len(HANDLED)})
+    await socket.push(marker)
+    await until(lambda: marker in HANDLED)
+
+
 async def push_all(card: Card, socket: FakeSocket, *events: dict) -> None:
     """Push events, and wait until the call has dealt with them."""
     for event in events:
         await socket.push(event)
-    # Nothing is told to the card for some events, so a tool call that fails
-    # at once marks the end of them.
-    count = len(socket.received)
-    await socket.push(tool_call("no_such_tool", {}))
-    await until(lambda: len(socket.received) > count)
+    await handled(socket)
 
 
 @pytest.mark.parametrize(("begin", "end"), [(STARTED, STOPPED), (CREATED, DONE)])
@@ -726,6 +899,73 @@ async def test_speaking_over_a_reply_is_no_silence(hass, clock, start_call):
     await push_all(card, socket, DONE)
     listen(clock, 30.1, call)
     await assert_over(hass, call, card, socket, "silence", seconds=120)
+
+
+def speech(seconds: int) -> dict:
+    """A piece of a reply that takes this long to play."""
+    return {"type": "response.output_audio.delta", "delta": b64(SECOND * seconds)}
+
+
+async def say_a_minute(clock, call, card, socket) -> None:
+    """A reply of 60 seconds that is made in 5."""
+    await push_all(card, socket, CREATED)
+    for _ in range(5):
+        await push_all(card, socket, speech(12))
+        listen(clock, 1, call)
+    await push_all(card, socket, DONE)
+
+
+async def test_reply_that_still_plays_is_no_silence(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30)
+    await say_a_minute(clock, call, card, socket)
+    listen(clock, 84, call)
+    await settle(hass)
+    assert not card.reasons
+    # It has been heard after 60 seconds, and then nobody spoke for 30.
+    clock.tick(2.1)
+    await assert_over(hass, call, card, socket, "silence", seconds=91)
+
+
+async def test_reply_that_was_cut_off_plays_no_longer(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30)
+    await say_a_minute(clock, call, card, socket)
+    await push_all(card, socket, STARTED, STOPPED)
+    listen(clock, 28, call)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(2.1)
+    await assert_over(hass, call, card, socket, "silence", seconds=35)
+
+
+async def test_reply_with_a_pause_is_heard_to_its_end(hass, clock, start_call):
+    """What comes after the card has run dry plays from then on."""
+    call, card, socket = await start_call(silence_seconds=30)
+    await push_all(card, socket, CREATED, speech(2))
+    listen(clock, 20, call)
+    await push_all(card, socket, speech(10), DONE)
+    listen(clock, 38, call)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(3)
+    await assert_over(hass, call, card, socket, "silence", seconds=61)
+
+
+async def test_long_tool_is_no_silence(hass, clock, start_call, add_tools):
+    slow = SlowTool("test__slow")
+    add_tools(slow)
+    call, card, socket = await start_call(silence_seconds=30)
+    await use_tool(socket, "test__slow", {})
+    await card.wait({"type": "state", "state": "working"})
+    listen(clock, 45, call)
+    await settle(hass)
+    assert not card.reasons
+    slow.go.set()
+    await card.wait({"type": "state", "state": "thinking"})
+    listen(clock, 28, call)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(2.1)
+    await assert_over(hass, call, card, socket, "silence", seconds=75)
 
 
 async def test_card_goes_to_sleep_while_the_user_speaks(hass, clock, start_call):
@@ -825,6 +1065,35 @@ async def test_upstream_closes(hass, clock, start_call):
     await assert_over(hass, call, card, socket, "upstream_closed", seconds=8)
 
 
+@pytest.mark.parametrize(
+    ("code", "why", "reason"),
+    [
+        (1008, "budget_exhausted", "no_balance"),
+        (1008, "access_revoked", "upstream_closed"),
+        (1008, "", "upstream_closed"),
+        (1000, "max_session_duration", "upstream_closed"),
+        (1011, "relay_error", "upstream_closed"),
+    ],
+)
+async def test_upstream_closes_and_says_why(
+    hass, start_call, monkeypatch, code, why, reason
+):
+    original = aiohttp.ClientWebSocketResponse.receive
+
+    async def receive(ws):
+        message = await original(ws)
+        if message.type is aiohttp.WSMsgType.CLOSE:
+            # The microphone goes on meanwhile, on a connection that is gone.
+            call.append_audio(FRAME)
+            await asyncio.sleep(0.02)
+        return message
+
+    monkeypatch.setattr(aiohttp.ClientWebSocketResponse, "receive", receive)
+    call, card, socket = await start_call()
+    await socket.close(code, why)
+    await assert_over(hass, call, card, socket, reason, seconds=0)
+
+
 async def test_user_ends(hass, clock, start_call, caplog):
     caplog.set_level(logging.INFO)
     call, card, socket = await start_call()
@@ -887,7 +1156,7 @@ async def test_error_in_the_relay(hass, clock, start_call, monkeypatch, caplog):
     monkeypatch.setattr(session, "parse_event", broken)
     clock.tick(3)
     await socket.push(DONE)
-    await assert_over(hass, call, card, socket, "upstream_closed", seconds=3)
+    await assert_over(hass, call, card, socket, "failed", seconds=3)
     assert socket.client_closed
     assert "RuntimeError" in caplog.text
     assert "secret detail" not in caplog.text
@@ -940,8 +1209,12 @@ async def test_pings_are_answered(hass, clock, start_call):
     assert not card.reasons
 
 
-@pytest.mark.parametrize("error", [ConnectionResetError, RuntimeError])
-async def test_error_while_sending(hass, start_call, monkeypatch, error):
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(ConnectionResetError, "upstream_closed"), (RuntimeError, "failed")],
+)
+async def test_error_while_sending(hass, start_call, monkeypatch, error, reason):
+    monkeypatch.setattr(session, "LAST_WORD_S", 0.05, raising=False)
     call, card, socket = await start_call()
 
     async def broken(*args, **kwargs):
@@ -949,7 +1222,7 @@ async def test_error_while_sending(hass, start_call, monkeypatch, error):
 
     monkeypatch.setattr("aiohttp.ClientWebSocketResponse.send_json", broken)
     call.append_audio(b64(b"\x01\x02"))
-    await assert_over(hass, call, card, socket, "upstream_closed", seconds=0)
+    await assert_over(hass, call, card, socket, reason, seconds=0)
     assert socket.client_closed
 
 
@@ -965,7 +1238,7 @@ async def test_end_while_a_tool_runs(hass, start_call, add_tools):
     slow = SlowTool("test__slow")
     add_tools(slow)
     call, card, socket = await start_call()
-    await socket.push(tool_call("test__slow", {}))
+    await use_tool(socket, "test__slow", {})
     await card.wait({"type": "state", "state": "working"})
     await call.end("user")
     await assert_over(hass, call, card, socket, "user", seconds=0)
@@ -977,10 +1250,29 @@ async def test_end_while_a_tool_runs(hass, start_call, add_tools):
     assert card.messages[-1]["type"] == "ended"
 
 
-async def test_settings_refused_upstream(hass, start_call, caplog):
+async def test_ignored_setting_does_not_end_the_call(start_call, caplog):
+    """OpenRouter has taken everything else in our settings."""
+    _, card, socket = await start_call()
+    error = {
+        "type": "invalid_request_error",
+        "code": "session_option_ignored",
+        "message": "secret detail",
+        "param": "session.secret_field",
+    }
+    await push_all(card, socket, {"type": "error", "error": error}, WORDS)
+    assert not card.reasons
+    assert card.of("words")
+    [warning] = [r for r in caplog.records if r.name == session.__name__]
+    assert warning.levelno == logging.WARNING
+    assert "session_option_ignored" in warning.getMessage()
+    assert "secret" not in caplog.text
+
+
+@pytest.mark.parametrize("code", ["bad", "unsupported_option", "unpriced_option"])
+async def test_settings_refused_upstream(hass, start_call, caplog, code):
     """A session without our settings has no tools and the wrong voice."""
     call, card, socket = await start_call()
-    error = {"type": "invalid_request_error", "code": "bad", "message": "secret detail"}
+    error = {"type": "invalid_request_error", "code": code, "message": "secret detail"}
     await socket.push({"type": "error", "error": error})
     await assert_over(hass, call, card, socket, "upstream_closed", seconds=0)
     assert socket.client_closed
@@ -996,8 +1288,15 @@ async def test_later_errors(hass, start_call):
     await card.wait({"type": "words", "text": "x"})
     assert not card.reasons
 
-    failed = {"status_details": {"error": {"code": "insufficient_quota"}}}
-    await socket.push({"type": "response.done", "response": failed})
+    details = {"error": {"code": "insufficient_quota"}}
+    await socket.push(response_done(status="failed", status_details=details))
+    await assert_over(hass, call, card, socket, "no_balance", seconds=0)
+    assert socket.client_closed
+
+
+async def test_budget_error(hass, start_call):
+    call, card, socket = await start_call()
+    await socket.push({"type": "error", "error": {"code": "budget_exhausted"}})
     await assert_over(hass, call, card, socket, "no_balance", seconds=0)
     assert socket.client_closed
 
@@ -1010,7 +1309,7 @@ async def test_nothing_private_is_logged(start_call, house, caplog):
     await socket.push(
         {"type": "response.output_audio_transcript.delta", "delta": "Good evening"}
     )
-    await socket.push(tool_call("intent__HassTurnOn", {"name": "Purple lamp"}))
+    await use_tool(socket, "intent__HassTurnOn", {"name": "Purple lamp"})
     assert (await socket.next_event())["type"] == "input_audio_buffer.append"
     await tool_output(socket)
     await call.end("user")

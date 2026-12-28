@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import probatio
+from homeassistant.auth.models import User
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.helpers.json import json_dumps
 
-from .const import DOMAIN
+from .access import current_options, may_call
+from .const import CONF_ALLOW_PROTECTED, CONF_HOUSE_CONTROL, DOMAIN
 from .guard import ASSISTANT, refusal_for
+
+if TYPE_CHECKING:
+    from . import ConstellationConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,18 +30,19 @@ class HouseTools:
     """The Assist API for one call. Has no tools until it is loaded."""
 
     def __init__(
-        self, hass: HomeAssistant, user_id: str, allow_protected: bool
+        self, hass: HomeAssistant, entry: ConstellationConfigEntry, user: User
     ) -> None:
         self.prompt = ""
         self.definitions: list[dict[str, Any]] = []
         self._hass = hass
-        self._allow_protected = allow_protected
+        self._entry = entry
+        self._user = user
         self._api: llm.APIInstance | None = None
         # One for the whole call: the guard has to see the same context that
         # the tools were made for.
         self._context = llm.LLMContext(
             platform=DOMAIN,
-            context=Context(user_id=user_id),
+            context=Context(user_id=user.id),
             language=hass.config.language,
             assistant=ASSISTANT,
             device_id=None,
@@ -88,7 +94,12 @@ class HouseTools:
         if not isinstance(args, dict):
             return {"error": "The arguments have to be a JSON object."}
 
-        if not self._allow_protected:
+        options = current_options(self._entry)
+        if not options[CONF_HOUSE_CONTROL]:
+            return {"error": "House control has been switched off."}
+        if not may_call(self._entry, self._user):
+            return {"error": "Only administrators can use this now."}
+        if not options[CONF_ALLOW_PROTECTED]:
             refusal = await refusal_for(self._hass, self._context, tool, args)
             if refusal is not None:
                 return {"error": refusal}

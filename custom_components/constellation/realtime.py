@@ -25,6 +25,15 @@ _UPGRADE_CODES = {
     401: "key_rejected",
     402: "no_balance",
     403: "no_realtime_access",
+    429: "busy",
+    503: "busy",
+}
+# A key check that is forbidden says nothing about realtime.
+_KEY_CHECK_CODES = {
+    401: "key_rejected",
+    403: "key_rejected",
+    429: "busy",
+    503: "busy",
 }
 
 EVENTS = {
@@ -51,7 +60,7 @@ EVENTS = {
 class RealtimeError(HomeAssistantError):
     """OpenRouter refused the key or the connection, or could not be reached.
 
-    ``code`` is one of key_rejected, no_realtime_access, no_balance or
+    ``code`` is one of key_rejected, no_realtime_access, no_balance, busy or
     unreachable.
     """
 
@@ -75,10 +84,8 @@ async def validate_key(session: aiohttp.ClientSession, key: str) -> None:
     except aiohttp.ClientError, TimeoutError:
         raise RealtimeError("unreachable") from None
 
-    if status == 401:
-        raise RealtimeError("key_rejected")
     if status != 200:
-        raise RealtimeError("unreachable")
+        raise RealtimeError(_KEY_CHECK_CODES.get(status, "unreachable"))
 
 
 async def connect(

@@ -98,6 +98,14 @@ describe('starting', () => {
     expect([bytes.charCodeAt(0), bytes.charCodeAt(1)]).toEqual([2, 1]);
   });
 
+  it('leaves the id out of the frames when the library does not tell it, and the call goes on', async () => {
+    call().writesId = false;
+    await connected();
+    expect(call().frames.length).toBeGreaterThan(0);
+    for (const frame of call().frames) expect(Object.keys(frame).sort()).toEqual(['data', 'id', 'type']);
+    expect(ended).toEqual([]);
+  });
+
   it.each([
     ['NotAllowedError', 'mic_refused'],
     ['NotFoundError', 'no_mic'],
@@ -365,15 +373,6 @@ describe('every end', () => {
     question.answer((track) => track.die());
     await starting;
     await expectOver('mic_lost', false);
-  });
-
-  it('by a library that does not tell the id of the call, before any frame is sent', async () => {
-    call().writesId = false;
-    await startCall(hass, events);
-    call().state('ready');
-    await run(5000);
-    expect(call().frames).toEqual([]);
-    await expectOver('incompatible');
   });
 
   it('by an event that cannot be handled', async () => {

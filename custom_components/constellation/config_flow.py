@@ -57,6 +57,10 @@ _KEY_SCHEMA = vol.Schema(
     }
 )
 
+# What the form says for each code of RealtimeError. Any other is a problem on
+# the way to OpenRouter.
+_FORM_ERRORS = {"key_rejected": "invalid_auth", "busy": "busy"}
+
 _NUMBERS = (CONF_MAX_CALL_MIN, CONF_SILENCE_S, CONF_DAILY_MIN)
 
 
@@ -65,7 +69,7 @@ async def _key_error(hass: HomeAssistant, key: str) -> str | None:
     try:
         await validate_key(async_get_clientsession(hass), key)
     except RealtimeError as err:
-        return "invalid_auth" if err.code == "key_rejected" else "cannot_connect"
+        return _FORM_ERRORS.get(err.code, "cannot_connect")
     except Exception as err:
         # Such as a key with a line break in it, which cannot be sent. The
         # exception can quote the key, so only its type is logged.
@@ -129,7 +133,10 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ConstellationOptionsFlow(OptionsFlow):
-    """Change how calls behave. Each call reads the options when it starts."""
+    """Change how calls behave.
+
+    Each call reads the options when it starts, except for the ones in access.py.
+    """
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None

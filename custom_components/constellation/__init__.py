@@ -29,6 +29,8 @@ class ConstellationData:
 
     usage: Usage
     calls: set[Call] = field(default_factory=set)
+    # When each user last started a call, by their id.
+    last_starts: dict[str, float] = field(default_factory=dict)
 
     async def async_end_calls(self) -> None:
         """End every call and wait until their sockets are closed."""

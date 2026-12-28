@@ -5,21 +5,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_loaded_integration
 
-from .const import CONF_ADMIN_ONLY, DEFAULT_OPTIONS, DOMAIN
+from .access import may_call
+from .const import DOMAIN
 from .session import Call
 
 if TYPE_CHECKING:
     from . import ConstellationConfigEntry
 
 
-# The shortest time between two calls of one connection. Each one opens a
-# session that the owner pays for.
+# The shortest time between two calls of one connection, and of one user on any
+# connection. Each one opens a session that the owner pays for.
 MIN_BETWEEN_CALLS_S = 2
+# How many calls may run at once, whoever they are from.
+MAX_CALLS = 3
 
 
 class _Subscription:
@@ -99,7 +101,7 @@ def ws_info(
         msg["id"],
         {
             "configured": entry is not None,
-            "can_start": entry is not None and _may_call(entry, connection.user),
+            "can_start": entry is not None and may_call(entry, connection.user),
             "version": str(async_get_loaded_integration(hass, DOMAIN).version),
         },
     )
@@ -119,7 +121,7 @@ def ws_call(
             msg["id"], "not_configured", "Constellation is not set up."
         )
         return
-    if not _may_call(entry, connection.user):
+    if not may_call(entry, connection.user):
         connection.send_error(
             msg["id"],
             websocket_api.ERR_NOT_ALLOWED,
@@ -127,16 +129,26 @@ def ws_call(
         )
         return
     now = hass.loop.time()
-    last = connection.subscriptions.get(_LastStart.KEY)
-    if isinstance(last, _LastStart) and now - last.at < MIN_BETWEEN_CALLS_S:
+    data = entry.runtime_data
+    starts = [data.last_starts.get(connection.user.id)]
+    if isinstance(last := connection.subscriptions.get(_LastStart.KEY), _LastStart):
+        starts.append(last.at)
+    if any(at is not None and now - at < MIN_BETWEEN_CALLS_S for at in starts):
         connection.send_error(
             msg["id"], "too_many_requests", "The last call started just now."
         )
         return
+    replaced = _live_subscription(connection)
+    # The one that makes room for this call doesn't count.
+    if len(data.calls) - (replaced is not None) >= MAX_CALLS:
+        connection.send_error(
+            msg["id"], "too_many_requests", "Too many calls are running."
+        )
+        return
+    data.last_starts[connection.user.id] = now
     connection.subscriptions[_LastStart.KEY] = _LastStart(now)
-    for subscription in connection.subscriptions.values():
-        if isinstance(subscription, _Subscription):
-            subscription.end("replaced")
+    if replaced:
+        replaced.end("replaced")
     subscription = _Subscription(hass, connection, msg["id"])
     call = Call(hass, entry, connection.user, subscription.send)
     subscription.call = call
@@ -149,7 +161,7 @@ def ws_call(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "constellation/audio",
-        vol.Required("call"): int,
+        vol.Optional("call"): int,
         vol.Required("data"): str,
     }
 )
@@ -158,18 +170,33 @@ def ws_audio(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Take microphone audio for a call. Only answers if the message is wrong."""
-    subscription = connection.subscriptions.get(msg["call"])
+    """Take microphone audio for a call. Only answers if the message is wrong.
+
+    Without the id of a call it is for the one this connection has.
+    """
+    if "call" in msg:
+        subscription = connection.subscriptions.get(msg["call"])
+    else:
+        subscription = _live_subscription(connection)
     if isinstance(subscription, _Subscription) and subscription.call:
         subscription.call.append_audio(msg["data"])
+
+
+def _live_subscription(
+    connection: websocket_api.ActiveConnection,
+) -> _Subscription | None:
+    """Return the one whose call is running. A connection has one at most."""
+    return next(
+        (
+            subscription
+            for subscription in connection.subscriptions.values()
+            if isinstance(subscription, _Subscription) and subscription.call
+        ),
+        None,
+    )
 
 
 @callback
 def _loaded_entry(hass: HomeAssistant) -> ConstellationConfigEntry | None:
     """The manifest allows one entry."""
     return next(iter(hass.config_entries.async_loaded_entries(DOMAIN)), None)
-
-
-def _may_call(entry: ConstellationConfigEntry, user: User) -> bool:
-    options = DEFAULT_OPTIONS | entry.options
-    return user.is_admin or not options[CONF_ADMIN_ONLY]

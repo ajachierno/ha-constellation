@@ -80,7 +80,9 @@ async def test_messages_over_4_mib_are_refused(fake_openrouter, session):
         (401, "key_rejected"),
         (403, "no_realtime_access"),
         (402, "no_balance"),
+        (429, "busy"),
         (500, "unreachable"),
+        (503, "busy"),
     ],
 )
 async def test_refused_upgrade_maps_to_code(fake_openrouter, session, status, code):
@@ -122,7 +124,15 @@ async def test_validate_key_accepts_200(fake_openrouter, session):
 
 
 @pytest.mark.parametrize(
-    ("status", "code"), [(401, "key_rejected"), (500, "unreachable")]
+    ("status", "code"),
+    [
+        (401, "key_rejected"),
+        # Says nothing about realtime here, only that the key is no good.
+        (403, "key_rejected"),
+        (429, "busy"),
+        (500, "unreachable"),
+        (503, "busy"),
+    ],
 )
 async def test_validate_key_maps_status(fake_openrouter, session, status, code):
     fake_openrouter.key_status = status
