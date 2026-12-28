@@ -22,8 +22,10 @@ async def fake_openrouter(socket_enabled, monkeypatch):
 
 
 @pytest.fixture
-def integration(hass, enable_custom_integrations):
+async def integration(hass, enable_custom_integrations):
     """Let Home Assistant load Constellation from custom_components."""
-    # Conversation is a manifest dependency that needs packages the test
-    # requirements do not install. Nothing tested with this fixture calls it.
-    hass.config.components.add("conversation")
+    from homeassistant.setup import async_setup_component
+
+    # Always running in a real install, and conversation reads its list of
+    # exposed entities.
+    assert await async_setup_component(hass, "homeassistant", {})

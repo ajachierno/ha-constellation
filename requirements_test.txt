@@ -12,3 +12,9 @@ bluetooth-auto-recovery==1.6.4
 bluetooth-data-tools==1.29.24
 dbus-fast==5.0.22
 habluetooth==7.1.2
+
+# Constellation depends on the conversation integration. These match its
+# manifest in the same Home Assistant release.
+gazetteer-matcher==1.1.0
+hassil==3.12.1
+home-assistant-intents==2026.10.6
