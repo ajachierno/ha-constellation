@@ -16,8 +16,8 @@ export type HomeAssistant = {
     readonly connected: boolean;
     sendMessage(message: Command): void;
     subscribeMessage<T>(receive: (event: T) => void, message: Command, options?: { resubscribe?: boolean }): Promise<() => Promise<void>>;
-    addEventListener(type: 'disconnected', listener: () => void): void;
-    removeEventListener(type: 'disconnected', listener: () => void): void;
+    addEventListener(type: 'ready' | 'disconnected', listener: () => void): void;
+    removeEventListener(type: 'ready' | 'disconnected', listener: () => void): void;
   };
   user?: { is_admin: boolean };
   themes?: unknown;
@@ -51,6 +51,8 @@ const QUIET_LOOKS = 3;
 const MOST_FRAMES = 10;
 /** The integration ends a call after this long without a frame, so after a longer gap there is none to go on with. */
 const GONE_MS = 10_000;
+/** The longest that silence stands in for the microphone. After that nobody could be heard, and the call costs money. */
+const MOST_SILENCE_MS = 10_000;
 /** How long a browser may take to let sound start. */
 const START_MS = 3000;
 /** Held back before the first piece of a reply, so that a late second one leaves no gap. */
@@ -183,6 +185,8 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
   let keeping: ReturnType<typeof setInterval> | undefined;
   let sentAt = 0;
   let quiet = 0;
+  /** When the microphone last gave a frame. */
+  let heardAt = 0;
   function send(data: string): void {
     sentAt = performance.now();
     try {
@@ -195,6 +199,7 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
   function keepSending(): void {
     const gap = performance.now() - sentAt;
     if (gap > GONE_MS) return finish('no_audio');
+    if (performance.now() - heardAt > MOST_SILENCE_MS) return finish('mic_lost');
     quiet += 1;
     if (quiet < QUIET_LOOKS) return;
     for (let i = Math.min(MOST_FRAMES, Math.floor(gap / FRAME_MS)); i > 0 && !over; i--) send(SILENCE);
@@ -202,6 +207,7 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
   function onFrame(frame: ArrayBuffer): void {
     if (!live || over) return;
     quiet = 0;
+    heardAt = performance.now();
     send(toBase64(frame));
   }
 
@@ -235,7 +241,7 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
     if (state === 'connecting') return;
     if (!live) {
       live = true;
-      sentAt = performance.now();
+      sentAt = heardAt = performance.now();
       keeping = setInterval(keepSending, FRAME_MS);
       phase.live();
     }
@@ -289,6 +295,7 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
 
   const hangUp = () => finish('user');
   const lost = () => finish('connection_lost');
+  const micLost = () => finish('mic_lost');
   function release(): void {
     for (const track of stream?.getTracks() ?? []) track.stop();
     // Also once Home Assistant has ended the call, or the connection keeps it.
@@ -328,6 +335,11 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
     stream = await navigator.mediaDevices.getUserMedia({ audio: microphone }).catch((error) => {
       throw micError(error);
     });
+    // It is unplugged, or the permission is taken back. That may have happened already.
+    for (const track of stream.getTracks()) {
+      track.addEventListener('ended', micLost);
+      if (track.readyState === 'ended') micLost();
+    }
     if (!over) await running(audio);
     if (!over) {
       const mic = await listen(audio, stream, onFrame);
@@ -349,6 +361,8 @@ export async function startCall({ connection }: HomeAssistant, events: CallEvent
         };
         // Without `resubscribe: false` a connection that comes back would start a new call by itself.
         unsubscribe = await connection.subscribeMessage(onEvent, command, { resubscribe: false });
+        // Without it no frame would be taken, in a call that is already paid for.
+        if (typeof command.id !== 'number') finish('incompatible');
       }
     }
   } catch (error) {

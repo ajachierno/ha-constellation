@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PHASE_LABELS, type CallPhase } from '../src/callphase';
+import type { CallPhase } from '../src/callphase';
 import { generatePoints, lookColour, neighbourEdges, stepColour, type Look, type RGB } from '../src/core';
+import { PHASE_LABELS } from '../src/strings';
 import { NARROW_PX, fitFor } from '../src/stage';
 
 /** Repeatable stand-in for Math.random. */

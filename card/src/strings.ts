@@ -56,18 +56,20 @@ export const MESSAGES: Record<string, Message> = {
     link: 'settings',
   },
   no_balance: { text: 'The OpenRouter account is out of credit. Add credit at openrouter.ai and try again.' },
-  unreachable: { text: 'Home Assistant could not reach OpenRouter. Check the internet connection and try again.' },
+  unreachable: { text: 'Home Assistant could not get through to OpenRouter. Check the internet connection, or try again later.' },
   upstream_closed: { text: 'OpenRouter ended the call. Tap to start another.' },
   stopped: { text: 'Home Assistant stopped the call. Try again in a moment.' },
   replaced: { text: 'Another call started on this screen, so this one ended.' },
   no_audio: { text: 'No sound came from this device for a while. Keep the page open during a call, and tap to try again.' },
+  mic_lost: { text: 'The microphone stopped working. Check it, then tap to try again.' },
+  incompatible: { text: 'This version of Constellation does not work with this version of Home Assistant. Update Constellation.' },
   connection_lost: { text: 'The connection to Home Assistant was lost. Try again once it is back.' },
   failed: { text: 'Something went wrong with the call. Tap to try again.' },
   broken: { text: 'Something went wrong in this card. Reload the page to try again.' },
 };
 
 /** The message for a reason, or a general one for a reason that is not known here. */
-export const messageFor = (reason: string): Message => (Object.hasOwn(MESSAGES, reason) ? MESSAGES : { [reason]: MESSAGES.failed! })[reason]!;
+export const messageFor = (reason: string): Message => (Object.hasOwn(MESSAGES, reason) && MESSAGES[reason]) || MESSAGES.failed!;
 
 export const SETTINGS = {
   title: 'Title',

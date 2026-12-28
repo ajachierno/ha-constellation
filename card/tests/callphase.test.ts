@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createCallPhase, PHASE_LABELS, READY_HOLD_MS, THINKING_MS, type CallPhase } from '../src/callphase';
+import { createCallPhase, READY_HOLD_MS, THINKING_MS, type CallPhase } from '../src/callphase';
+import { PHASE_LABELS } from '../src/strings';
 
 let seen: (CallPhase | null)[];
 let call: ReturnType<typeof createCallPhase>;

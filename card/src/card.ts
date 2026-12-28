@@ -2,7 +2,7 @@
 import type { CallPhase } from './callphase';
 import { reasonOf, startCall, unavailableReason, type HomeAssistant } from './client';
 import { checkConfig, configForm, SIZES, type CardConfig } from './config';
-import { createOrb, type Look, type Orb, type RGB } from './core';
+import { createOrb, type Look, type Meters, type Orb, type RGB } from './core';
 import { createSounds } from './sounds';
 import { LINKS, MESSAGES, messageFor, PHASE_LABELS, TEXT, type Message } from './strings';
 
@@ -12,6 +12,8 @@ type Call = { stop: () => void; ready: boolean };
 
 /** How long the sphere shows that something went wrong. The sentence stays until the next tap. */
 export const ERROR_LOOK_MS = 6000;
+/** How often the card asks again while the answer is that no call is possible, or there is none. */
+export const ASK_AGAIN_MS = 30_000;
 /** Ends that are as they should be, so the sphere does not turn red. */
 const CALM_ENDS = new Set(['user', 'silence', 'max_length', 'daily_limit', 'replaced']);
 /** The theme's main colour, or Home Assistant's own. */
@@ -56,11 +58,13 @@ export class ConstellationCard extends HTMLElement {
   private inEditor = false;
   /** What Home Assistant says about calls, or null while that is not known. */
   private info: Info | null = null;
-  private asked = false;
+  private asking = false;
+  private askLater: ReturnType<typeof setTimeout> | undefined;
 
   private call: Call | null = null;
   private phase: CallPhase | null = null;
   private message: Message | null = null;
+  private meters: Meters | null = null;
   private failed = false;
   private calmDown: ReturnType<typeof setTimeout> | undefined;
 
@@ -97,7 +101,10 @@ export class ConstellationCard extends HTMLElement {
     this.safely(() => {
       const before = this.config;
       this.config = { ...config };
-      if (config.sounds !== before.sounds) this.dropSounds();
+      if (config.sounds !== before.sounds) {
+        this.dropSounds();
+        if (this.call) this.readySounds();
+      }
       if (this.isConnected) {
         // Whether shapes form is fixed when the sphere is made.
         if (config.shapes !== before.shapes) this.showOrb();
@@ -111,7 +118,11 @@ export class ConstellationCard extends HTMLElement {
     this.safely(() => {
       const before = this.home;
       this.home = hass;
-      this.ask();
+      if (before?.connection !== hass.connection) {
+        before?.connection.removeEventListener('ready', this.onReady);
+        if (this.isConnected) hass.connection.addEventListener('ready', this.onReady);
+        this.ask();
+      }
       if (before && (before.themes !== hass.themes || before.selectedTheme !== hass.selectedTheme)) {
         // The page takes on the new theme after this.
         requestAnimationFrame(() => this.safely(() => this.orb?.setAccent(this.accent())));
@@ -125,7 +136,9 @@ export class ConstellationCard extends HTMLElement {
   /** Set in the card picker and while the dashboard is being edited. */
   set preview(value: boolean) {
     this.safely(() => {
+      if (value === this.inEditor) return;
       this.inEditor = value;
+      clearTimeout(this.askLater);
       // Taps do nothing from now on, so nobody could hang up.
       if (value) this.call?.stop();
       this.ask();
@@ -145,6 +158,7 @@ export class ConstellationCard extends HTMLElement {
     this.safely(() => {
       this.motion = window.matchMedia('(prefers-reduced-motion: reduce)');
       this.motion.addEventListener('change', this.onMotion);
+      this.home?.connection.addEventListener('ready', this.onReady);
       document.addEventListener('visibilitychange', this.onVisible);
       this.showOrb();
       const size = new ResizeObserver((entries) => {
@@ -158,7 +172,7 @@ export class ConstellationCard extends HTMLElement {
       this.observers = [size, view];
       size.observe(this.button);
       view.observe(this.button);
-      this.askAgain();
+      this.ask();
       this.render();
     });
   }
@@ -166,6 +180,8 @@ export class ConstellationCard extends HTMLElement {
   disconnectedCallback(): void {
     this.safely(() => {
       this.call?.stop();
+      clearTimeout(this.askLater);
+      this.home?.connection.removeEventListener('ready', this.onReady);
       this.motion?.removeEventListener('change', this.onMotion);
       document.removeEventListener('visibilitychange', this.onVisible);
       for (const observer of this.observers) observer.disconnect();
@@ -192,9 +208,7 @@ export class ConstellationCard extends HTMLElement {
     this.call = call;
     this.message = null;
     this.calm();
-    const { sounds = 'low' } = this.config;
-    if (sounds !== 'off') this.sounds ??= createSounds(sounds, () => this.motion?.matches ?? false);
-    this.sounds?.allow();
+    this.readySounds();
     const mine = (work: () => void) => {
       if (this.call === call) this.safely(work);
     };
@@ -204,7 +218,7 @@ export class ConstellationCard extends HTMLElement {
         onState: (phase) => mine(() => this.showPhase(call, phase)),
         onWords: () => {},
         onShape: (id) => mine(() => this.showShape(id)),
-        onMeters: (meters) => mine(() => this.orb?.setMeters(meters)),
+        onMeters: (meters) => mine(() => this.setMeters(meters)),
         onEnded: (reason) => mine(() => this.over(call, reason)),
       },
       stop.signal,
@@ -244,7 +258,13 @@ export class ConstellationCard extends HTMLElement {
         this.render();
       }, ERROR_LOOK_MS);
     }
+    this.askSoon();
     this.render();
+  }
+
+  private setMeters(meters: Meters | null): void {
+    this.meters = meters;
+    this.orb?.setMeters(meters);
   }
 
   private calm(): void {
@@ -254,27 +274,36 @@ export class ConstellationCard extends HTMLElement {
 
   // What the card knows
 
-  /** Asks once whether this user can call. */
+  /** Asks whether this user can call, until the answer is yes. */
   private ask(): void {
-    if (this.asked || this.inEditor || !this.home) return;
-    this.asked = true;
+    if (this.asking || this.inEditor || !this.home || this.info?.can_start) return;
+    clearTimeout(this.askLater);
+    this.asking = true;
     this.home.callWS<Info>({ type: 'constellation/info' }).then(
       (info) => this.learn(info),
-      (error) => {
-        // With any other error a tap finds out what is wrong.
-        if (reasonOf(error) === 'not_configured') this.learn({ configured: false, can_start: false });
-        else this.asked = false;
-      },
+      // With any other error it stays unknown, and a tap finds out what is wrong.
+      (error) => this.learn(reasonOf(error) === 'not_configured' ? { configured: false, can_start: false } : this.info),
     );
   }
-  private learn(info: Info): void {
-    this.info = info;
-    this.safely(() => this.render());
+
+  private learn(info: Info | null): void {
+    this.safely(() => {
+      this.asking = false;
+      this.info = info;
+      this.askSoon();
+      this.render();
+    });
   }
-  /** Asks once more if the last answer was a no, as someone may have changed the settings since. */
-  private askAgain(): void {
-    if (this.info && !this.info.can_start) this.asked = false;
-    this.ask();
+
+  /**
+   * Asks again after a while if the answer was not a yes. Home Assistant also says no while it starts and while the
+   * integration reloads, and a screen on a wall may never be touched again. When the page is hidden this stops, and
+   * `onVisible` takes over.
+   */
+  private askSoon(): void {
+    clearTimeout(this.askLater);
+    if (this.info?.can_start || !this.isConnected || this.inEditor || document.hidden) return;
+    this.askLater = setTimeout(() => (this.inView && !document.hidden ? this.ask() : this.askSoon()), ASK_AGAIN_MS);
   }
 
   /** Why a tap would lead nowhere, or null. */
@@ -344,6 +373,7 @@ export class ConstellationCard extends HTMLElement {
       reducedMotion: this.motion?.matches ?? false,
       shapes: this.config.shapes !== false,
     });
+    this.orb.setMeters(this.meters);
     if (this.observers.length) this.fit();
   }
 
@@ -351,6 +381,14 @@ export class ConstellationCard extends HTMLElement {
     this.button.replaceChildren();
     this.orb?.dispose();
     this.orb = null;
+  }
+
+  /** Makes the sounds ready to be heard, if the card has any. */
+  private readySounds(): void {
+    const { sounds = 'low' } = this.config;
+    if (sounds !== 'off') this.sounds ??= createSounds(sounds, () => this.motion?.matches ?? false);
+    this.sounds?.allow();
+    this.sounds?.phase(this.phase);
   }
 
   private dropSounds(): void {
@@ -382,10 +420,13 @@ export class ConstellationCard extends HTMLElement {
       this.render();
     });
 
+  /** The connection is back, as it is when Home Assistant has restarted. */
+  private readonly onReady = () => this.safely(() => this.ask());
+
   private readonly onVisible = () =>
     this.safely(() => {
       if (document.hidden) return;
-      this.askAgain();
+      this.ask();
       this.render();
     });
 
@@ -397,9 +438,17 @@ export class ConstellationCard extends HTMLElement {
       console.error('constellation-card:', error);
       // Nobody may be left in a call that can no longer be seen.
       const { call } = this;
-      this.call = null;
+      this.call = this.phase = null;
       call?.stop();
       this.message = MESSAGES.broken!;
+      try {
+        this.sounds?.phase(null);
+        this.setMeters(null);
+        this.orb?.showShape(null);
+        this.render();
+      } catch {
+        // What failed may fail again, and has been reported.
+      }
       this.say(this.message.text);
     }
   }

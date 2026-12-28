@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 /** The card in a page, with a pretend Home Assistant, pretend audio and a sphere that notes what it is told. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PHASE_LABELS } from '../src/callphase';
 import type { Look, RGB } from '../src/core';
 import { FakeAudioContext, makeHass, settle, speech, stubAudio, type FakeHass, type Microphone } from './fakes';
 
@@ -14,19 +13,25 @@ type Told = {
   shapes: (string | null)[];
   sizes: [number, number][];
   accents: RGB[];
+  meters: unknown;
   disposed: number;
 };
 let orbs: Told[] = [];
 let realOrb = false;
+/** A look the sphere cannot draw. */
+let brokenLook: Look | null = null;
 vi.mock('../src/core', async (load) => {
   const core = await load<typeof import('../src/core')>();
   const createOrb: typeof core.createOrb = (canvas, options) => {
     if (realOrb) return core.createOrb(canvas, options);
-    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], disposed: 0 };
+    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], meters: null, disposed: 0 };
     orbs.push(told);
     return {
-      setLook: (look) => void told.looks.push(look),
-      setMeters: () => {},
+      setLook: (look) => {
+        if (look === brokenLook) throw new Error('The sphere fell apart.');
+        told.looks.push(look);
+      },
+      setMeters: (meters) => void (told.meters = meters),
       showShape: (id) => void told.shapes.push(id),
       setAccent: (accent) => void told.accents.push(accent),
       resize: (width, height) => void told.sizes.push([width, height]),
@@ -36,8 +41,8 @@ vi.mock('../src/core', async (load) => {
   return { ...core, createOrb };
 });
 await import('../src/index');
-const { ConstellationCard, ERROR_LOOK_MS } = await import('../src/card');
-const { MESSAGES } = await import('../src/strings');
+const { ConstellationCard, ASK_AGAIN_MS, ERROR_LOOK_MS } = await import('../src/card');
+const { MESSAGES, PHASE_LABELS } = await import('../src/strings');
 
 type Card = InstanceType<typeof ConstellationCard>;
 type Observed = { callback: (entries: unknown[]) => void; off: boolean };
@@ -46,6 +51,7 @@ let mic: Microphone;
 let watching: Record<'size' | 'view', Observed[]>;
 let hidden = false;
 let reduced = false;
+let motionChanged = () => {};
 
 const orb = () => orbs.at(-1)!;
 const look = () => orb().looks.at(-1);
@@ -87,8 +93,15 @@ beforeEach(() => {
   mic = stubAudio();
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   hidden = reduced = realOrb = false;
+  brokenLook = null;
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-  vi.stubGlobal('matchMedia', () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('matchMedia', () => ({
+    get matches() {
+      return reduced;
+    },
+    addEventListener: (_: string, listener: () => void) => void (motionChanged = listener),
+    removeEventListener() {},
+  }));
   watching = { size: [], view: [] };
   const observer = (list: Observed[]) =>
     class {
@@ -155,6 +168,96 @@ describe('before a call', () => {
     document.body.append(card);
     await settle();
     expect(line(card)).toBe('Tap to talk');
+  });
+
+  const yes = { configured: true, can_start: true, version: '0.1.0' };
+  const no = { configured: false, can_start: false, version: '0.1.0' };
+
+  it('comes round by itself after a no, without the page or the card being touched', async () => {
+    hass = makeHass(no);
+    const card = await make();
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+    expect(hass.callWS).toHaveBeenCalledTimes(2);
+    expect(button(card).disabled).toBe(true);
+    hass.callWS.mockResolvedValue(yes);
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+    expect(line(card)).toBe('Tap to talk');
+    expect(button(card).disabled).toBe(false);
+    // And then it is known.
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS * 5);
+    expect(hass.callWS).toHaveBeenCalledTimes(3);
+  });
+
+  it('comes round by itself when a tap got the no', async () => {
+    const card = await make();
+    hass.connection.refusal = { code: 'not_configured', message: 'x' };
+    await tap(card);
+    expect(button(card).disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+    expect(line(card)).toBe('Tap to talk');
+    expect(button(card).disabled).toBe(false);
+  });
+
+  it('asks again as soon as the connection is back', async () => {
+    hass = makeHass(no);
+    const card = await make();
+    hass.callWS.mockResolvedValue(yes);
+    hass.connection.drop();
+    hass.connection.restore();
+    await settle();
+    expect(line(card)).toBe('Tap to talk');
+    card.remove();
+    expect(hass.connection.listening).toBe(0);
+  });
+
+  it('listens to the connection it was given last', async () => {
+    hass = makeHass(no);
+    const card = await make();
+    const old = hass.connection;
+    hass = makeHass(yes);
+    card.hass = hass;
+    await settle();
+    expect(line(card)).toBe('Tap to talk');
+    expect(old.listening).toBe(0);
+    expect(hass.connection.listening).toBe(1);
+  });
+
+  it('keeps to the same pace after any other error, however often Home Assistant changes', async () => {
+    hass = makeHass({ code: 'unknown_error', message: 'x' });
+    const card = await make();
+    for (let i = 0; i < 20; i++) {
+      card.hass = { ...hass };
+      await settle();
+    }
+    expect(hass.callWS).toHaveBeenCalledTimes(1);
+    expect(button(card).disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+    expect(hass.callWS).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask while nobody can see the card, in the editor, or once it is gone', async () => {
+    hass = makeHass(no);
+    const card = await make();
+    const quiet = async () => {
+      const before = hass.callWS.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS * 3);
+      expect(hass.callWS).toHaveBeenCalledTimes(before);
+    };
+    show(false);
+    await quiet();
+    show(true);
+    await settle();
+    watching.view[0]!.callback([{ isIntersecting: false }]);
+    await quiet();
+    watching.view[0]!.callback([{ isIntersecting: true }]);
+    await settle();
+    card.preview = true;
+    await quiet();
+    card.preview = false;
+    await settle();
+    card.remove();
+    await quiet();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('says when calls are for administrators only', async () => {
@@ -318,6 +421,61 @@ describe('a call', () => {
     expect(line(card)).toBe('Tap to talk');
   });
 
+  it('is hung up when the card is taken off the page while it connects', async () => {
+    const card = await make();
+    await tap(card);
+    hass.connection.state('connecting');
+    card.remove();
+    await settle();
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+    expect(mic.tracks[0]!.stopped).toBe(true);
+    for (const context of FakeAudioContext.made) expect(context.close).toHaveBeenCalled();
+
+    // And while the browser still asks about the microphone.
+    const question = mic.ask();
+    document.body.append(card);
+    await tap(card);
+    card.remove();
+    question.answer();
+    await settle();
+    expect(hass.connection.subscribed).toHaveLength(1);
+    expect(mic.tracks[1]!.stopped).toBe(true);
+  });
+
+  it('goes on through a change of the settings, with the sphere still following the voices', async () => {
+    const card = await calling();
+    const { meters } = orb();
+    expect(meters).not.toBeNull();
+    card.setConfig({ type: 'custom:constellation-card', title: 'Hall', shapes: false, size: 'large' });
+    expect(orbs).toHaveLength(2);
+    expect(orb().meters).toBe(meters);
+    expect(look()).toBe('ready');
+    expect(line(card)).toBe(PHASE_LABELS.ready);
+    reduced = true;
+    motionChanged();
+    expect(orbs).toHaveLength(3);
+    expect(orb().meters).toBe(meters);
+    expect(hass.connection.released).toEqual([]);
+    await tap(card);
+    expect(hass.connection.released).toHaveLength(1);
+    expect(orb().meters).toBeNull();
+  });
+
+  it('stays on its own connection when Home Assistant brings a new one', async () => {
+    const card = await calling();
+    const old = hass.connection;
+    hass = makeHass();
+    card.hass = hass;
+    await settle();
+    old.state('hearing');
+    expect(line(card)).toBe(PHASE_LABELS.hearing);
+    await tap(card);
+    expect(old.released).toEqual([old.callId]);
+    expect(old.listening).toBe(0);
+    await tap(card);
+    expect(hass.connection.subscribed).toHaveLength(1);
+  });
+
   it('is hung up when the dashboard goes into its editor', async () => {
     const card = await calling();
     card.preview = true;
@@ -415,6 +573,15 @@ describe('sounds', () => {
     expect(tones()).toBe(6);
   });
 
+  it('still tell the end of a call when their volume was changed during it', async () => {
+    const card = await calling({ sounds: 'high' });
+    card.setConfig({ type: 'custom:constellation-card', sounds: 'low' });
+    await tap(card);
+    const latest = FakeAudioContext.made.at(-1)!;
+    expect(FakeAudioContext.made).toHaveLength(3);
+    expect(latest.nodes.filter(({ kind }) => kind === 'tone')).toHaveLength(2);
+  });
+
   it('use no audio at all when they are off', async () => {
     const card = await calling({ sounds: 'off' });
     hass.connection.event({ type: 'words', text: 'The lights are ready. ' });
@@ -489,6 +656,23 @@ describe('when something goes wrong in the card', () => {
     expect(line(card)).toBe(MESSAGES.broken!.text);
     expect(noise).toHaveBeenCalled();
     expect(() => card.remove()).not.toThrow();
+  });
+
+  it('hangs up and offers a new call when it happens during one', async () => {
+    const noise = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const card = await calling();
+    brokenLook = 'hearing';
+    expect(() => hass.connection.state('hearing')).not.toThrow();
+    await settle();
+    expect(noise).toHaveBeenCalled();
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+    expect(mic.tracks[0]!.stopped).toBe(true);
+    expect(line(card)).toBe(MESSAGES.broken!.text);
+    expect(button(card).getAttribute('aria-label')).toBe('Start a call');
+    expect(look()).toBe('idle');
+    expect(orb().meters).toBeNull();
+    await tap(card);
+    expect(line(card)).toBe(PHASE_LABELS.connecting);
   });
 
   it('does not throw without the settings or Home Assistant', () => {

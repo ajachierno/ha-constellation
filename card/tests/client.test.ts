@@ -155,11 +155,31 @@ describe('microphone frames', () => {
   it('keep flowing as silence when the microphone gives nothing, at the pace of the clock', async () => {
     await connected();
     const before = call().frames.length;
-    await run(20_000);
+    await run(9000);
     const silent = call().frames.slice(before);
-    expect(silent.length).toBeGreaterThanOrEqual(190);
-    expect(silent.length).toBeLessThanOrEqual(201);
+    expect(silent.length).toBeGreaterThanOrEqual(80);
+    expect(silent.length).toBeLessThanOrEqual(91);
     expect(silent.at(-1)!.data).toBe(btoa('\0'.repeat(4800)));
+    expect(ended).toEqual([]);
+  });
+
+  it('are not made up for longer than ten seconds, as nobody could be heard', async () => {
+    await connected();
+    await run(9000);
+    // A real frame, even of silence as from a muted microphone, starts the count again.
+    FakeWorkletNode.latest.post(2400, 0);
+    await run(9000);
+    expect(ended).toEqual([]);
+    await run(2000);
+    expect(ended).toEqual(['mic_lost']);
+  });
+
+  it('may be silent for as long as the microphone gives them', async () => {
+    await connected();
+    for (let i = 0; i < 300; i++) {
+      FakeWorkletNode.latest.post(2400, 0);
+      await run(100);
+    }
     expect(ended).toEqual([]);
   });
 
@@ -331,6 +351,29 @@ describe('every end', () => {
     expect(ended).toEqual(['connection_lost']);
     expect(mic.tracks[0]!.stopped).toBe(true);
     expect(audio().close).toHaveBeenCalledOnce();
+  });
+
+  it('by a microphone that is unplugged', async () => {
+    await connected();
+    mic.tracks[0]!.die();
+    await expectOver('mic_lost');
+  });
+
+  it('by a microphone that was gone before it could be used', async () => {
+    const question = mic.ask();
+    const starting = startCall(hass, events);
+    question.answer((track) => track.die());
+    await starting;
+    await expectOver('mic_lost', false);
+  });
+
+  it('by a library that does not tell the id of the call, before any frame is sent', async () => {
+    call().writesId = false;
+    await startCall(hass, events);
+    call().state('ready');
+    await run(5000);
+    expect(call().frames).toEqual([]);
+    await expectOver('incompatible');
   });
 
   it('by an event that cannot be handled', async () => {

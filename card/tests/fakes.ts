@@ -17,14 +17,16 @@ export class FakeConnection {
   refusal: unknown = null;
   /** Events that arrive in the same batch as the answer to the subscription, so before its promise resolves. */
   early: Message[] = [];
+  /** Whether it writes the id into the message, which the library does but does not promise. */
+  writesId = true;
   private id = 40;
   private receive: Receive | null = null;
   private listeners = new Map<string, Set<() => void>>();
 
   subscribeMessage = async (receive: Receive, message: Message, options?: unknown) => {
-    message.id = ++this.id;
-    const id = message.id;
-    this.subscribed.push({ message: { ...message }, options });
+    const id = ++this.id;
+    if (this.writesId) message.id = id;
+    this.subscribed.push({ message: { ...message, id }, options });
     if (this.refusal) throw this.refusal;
     this.receive = receive;
     for (const event of this.early) this.event(event);
@@ -55,7 +57,15 @@ export class FakeConnection {
   state = (state: string) => this.event({ type: 'state', state });
   drop(): void {
     this.connected = false;
-    for (const listener of [...(this.listeners.get('disconnected') ?? [])]) listener();
+    this.fire('disconnected');
+  }
+  /** The connection is back. */
+  restore(): void {
+    this.connected = true;
+    this.fire('ready');
+  }
+  private fire(type: string): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) listener();
   }
 }
 
@@ -167,7 +177,15 @@ export class FakeWorkletNode {
 
 export class FakeTrack {
   stopped = false;
+  readyState = 'live';
+  private onEnded = () => {};
   stop = () => void (this.stopped = true);
+  addEventListener = (_: 'ended', listener: () => void) => void (this.onEnded = listener);
+  /** The device was unplugged, or the permission taken back. */
+  die(): void {
+    this.readyState = 'ended';
+    this.onEnded();
+  }
 }
 
 export type Microphone = {
@@ -176,7 +194,7 @@ export type Microphone = {
   /** Makes the next requests fail, as the browser would. */
   refuse(name: string): void;
   /** Leaves the browser's question open until `answer` is called. */
-  ask(): { answer(): void };
+  ask(): { answer(prepare?: (track: FakeTrack) => void): void };
 };
 
 /** Puts the pretend audio in place of the browser's. Undo with `vi.unstubAllGlobals()`. */
@@ -199,9 +217,18 @@ export function stubAudio(): Microphone {
     getUserMedia,
     refuse: (name) => void getUserMedia.mockRejectedValue(Object.assign(new Error(name), { name })),
     ask() {
-      let answer = () => {};
-      getUserMedia.mockImplementationOnce(() => new Promise((resolve) => (answer = () => resolve(give()))));
-      return { answer: () => answer() };
+      let answer = (_?: (track: FakeTrack) => void) => {};
+      getUserMedia.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = (prepare) => {
+              const stream = give();
+              prepare?.(tracks.at(-1)!);
+              resolve(stream);
+            };
+          }),
+      );
+      return { answer: (prepare) => answer(prepare) };
     },
   };
 }
