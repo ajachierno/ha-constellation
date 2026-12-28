@@ -23,6 +23,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml_dict
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -65,13 +66,17 @@ def _add(
     device_class: str | None = None,
     device_id: str | None = None,
     exposed: bool = True,
+    platform: str = "test",
+    unique_id: str | None = None,
+    translation_key: str | None = None,
 ) -> None:
     domain, object_id = entity_id.split(".")
     registry = er.async_get(hass)
     entry = registry.async_get_or_create(
         domain,
-        "test",
-        object_id,
+        platform,
+        unique_id or object_id,
+        translation_key=translation_key,
         suggested_object_id=object_id,
         original_name=name,
         original_device_class=device_class,
@@ -311,6 +316,171 @@ async def test_disabled_lock_still_protects_its_device(
         LOCK, disabled_by=er.RegistryEntryDisabler.USER
     )
     assert is_protected(hass, "button.front_door")
+
+
+# Doors and alarms that look like an ordinary button, switch or select:
+# platform, domain, translation key, unique id.
+LOOKS_ORDINARY = [
+    ("bosch_alarm", "switch", "locked", "a_door_1_locked"),
+    ("bosch_alarm", "switch", "secured", "a_door_1_secured"),
+    ("bosch_alarm", "switch", "cycling", "a_door_1_cycling"),
+    ("bosch_alarm", "switch", None, "a_output_1"),
+    ("unifi_access", "button", "unlock", "1-unlock"),
+    ("unifi_access", "select", "door_lock_rule", "1-lock_rule_select"),
+    ("unifi_access", "switch", "evacuation", "a-evacuation"),
+    ("ring", "button", "open_door", "1-open_door"),
+    ("doorbird", "button", None, "a_1"),
+    ("homematicip_cloud", "button", None, "Garage_a"),
+    ("homee", "button", None, "a-1-1"),
+    ("homee", "button", "briefly_open", "a-1-2"),
+    ("homee", "button", "permanently_open_instance", "a-1-3"),
+    ("microbees", "button", "button_gate", "a"),
+    ("blebox", "button", "second_output", "a"),
+    ("overkiz", "button", None, "io://1/2-cycle"),
+    ("overkiz", "select", "open_closed_pedestrian", "io://1/2-core"),
+    ("overkiz", "select", "active_zones", "io://1/2-core"),
+    ("overkiz", "switch", None, "io://1/2-StatelessAlarmController"),
+    ("tesla_fleet", "button", "homelink", "a-homelink"),
+    ("teslemetry", "button", "homelink", "a-homelink"),
+    ("tessie", "button", "trigger_homelink", "a-trigger_homelink"),
+    ("axis", "switch", None, "a-relay-1"),
+    ("unifiprotect", "switch", "relay_output", "a_relay_output_1"),
+    ("unifiprotect", "select", "nvr_arm_profile", "a_nvr_arm_profile"),
+    ("abode", "switch", "automation", "a"),
+    ("bosch_shc", "switch", "intrusion_alarm", "a"),
+    ("elkm1", "switch", None, "elkm1_output_1"),
+    ("elmax", "switch", None, "a"),
+    ("envisalink", "switch", None, "a"),
+    ("reolink", "select", "scene_mode", "a_scene_mode"),
+    ("risco", "switch", "bypassed", "a_bypassed"),
+    ("satel_integra", "switch", None, "a"),
+    ("totalconnect", "button", "bypass", "1_1_bypass"),
+    ("wirelesstag", "switch", None, "a_motion"),
+    ("yale_smart_alarm", "button", "panic", "a-panic"),
+]
+PRESSES = {
+    "button": ["button.press"],
+    "switch": ["switch.turn_on", "switch.turn_off"],
+    "select": ["select.select_option"],
+}
+
+
+@pytest.mark.parametrize(
+    ("platform", "domain", "translation_key", "unique_id"), LOOKS_ORDINARY
+)
+async def test_doors_that_look_ordinary(
+    hass: HomeAssistant,
+    house: House,
+    platform: str,
+    domain: str,
+    translation_key: str | None,
+    unique_id: str,
+):
+    entity_id = f"{domain}.main_door"
+    _add(
+        hass,
+        house,
+        entity_id,
+        "Main door",
+        "Kitchen",
+        platform=platform,
+        unique_id=unique_id,
+        translation_key=translation_key,
+    )
+    assert is_protected(hass, entity_id)
+    for tool in ("HassTurnOn", "HassTurnOff"):
+        assert await _refusal(hass, tool, {"name": "Main door"}) == REFUSAL
+    assert await _refusal(hass, "GetLiveContext", {"name": "Main door"}) is None
+
+    await _add_script(
+        hass,
+        [LIGHT_ON],
+        **{
+            action.replace(".", "_"): [{"action": action, "target": target}]
+            for action in PRESSES[domain]
+            for target in [{"entity_id": entity_id}]
+        },
+        by_area=[
+            {
+                "action": PRESSES[domain][0],
+                "target": {"area_id": house.areas["Kitchen"]},
+            }
+        ],
+    )
+    for name in (*(a.replace(".", "_") for a in PRESSES[domain]), "by_area"):
+        assert reaches_protected(hass, f"script.{name}")
+        assert await _refusal(hass, name, {}) == REFUSAL
+
+
+@pytest.mark.parametrize(
+    ("platform", "domain", "translation_key", "unique_id"),
+    [
+        ("some_integration", "switch", None, "a"),
+        ("some_integration", "button", "unlock", "a"),
+        # The listed integrations also have harmless ones.
+        ("abode", "switch", None, "a"),
+        ("blebox", "button", "fav", "a"),
+        ("bosch_shc", "switch", "routing", "a"),
+        ("doorbird", "button", "ir", "a___ir_light__"),
+        ("homee", "button", "light", "a"),
+        ("overkiz", "button", None, "io://1/2-ring"),
+        ("overkiz", "switch", None, "io://1/2-OnOff"),
+        ("reolink", "select", "doorbell_led", "a"),
+        ("ring", "switch", "motion_detection", "a"),
+        ("tessie", "button", "wake", "a-wake"),
+        ("unifiprotect", "switch", "status_light", "a"),
+    ],
+)
+async def test_ordinary_ones_are_allowed(
+    hass: HomeAssistant,
+    house: House,
+    platform: str,
+    domain: str,
+    translation_key: str | None,
+    unique_id: str,
+):
+    entity_id = f"{domain}.thing"
+    _add(
+        hass,
+        house,
+        entity_id,
+        "Thing",
+        platform=platform,
+        unique_id=unique_id,
+        translation_key=translation_key,
+    )
+    assert not is_protected(hass, entity_id)
+    assert await _refusal(hass, "HassTurnOn", {"name": "Thing"}) is None
+    step = {"action": PRESSES[domain][0], "target": {"entity_id": entity_id}}
+    assert await _add_script(hass, [step])
+    assert await _refusal(hass, "subject", {}) is None
+
+
+async def test_listed_door_protects_its_device(hass: HomeAssistant, house: House):
+    """The same as for a lock: whatever sits next to it counts as well."""
+    _add(
+        hass,
+        house,
+        "button.main_door",
+        "Main door",
+        device_id=house.light_device,
+        platform="ring",
+    )
+    assert is_protected(hass, LIGHT)
+
+
+@pytest.mark.parametrize(
+    ("platform", "protected"),
+    [("envisalink", True), ("doorbird", True), ("some_integration", False)],
+)
+async def test_listed_door_without_a_registry_entry(
+    hass: HomeAssistant, house: House, platform: str, protected: bool
+):
+    """Some older integrations give no unique id, so there is nothing to read."""
+    domain = "button" if platform == "doorbird" else "switch"
+    hass.states.async_set(f"{domain}.main_door", "off")
+    entity_sources(hass)[f"{domain}.main_door"] = {"domain": platform}
+    assert is_protected(hass, f"{domain}.main_door") is protected
 
 
 # reaches_protected: scripts
@@ -862,7 +1032,7 @@ async def test_device_action_that_notifies_a_phone(hass: HomeAssistant, house: H
 
 @pytest.mark.parametrize(
     ("platform", "reaches"),
-    [("command_line", True), ("rest", True), ("html5", False)],
+    [("aws", True), ("command_line", True), ("rest", True), ("html5", False)],
 )
 async def test_notifier_that_runs_something(
     hass: HomeAssistant, house: House, platform: str, reaches: bool
@@ -889,6 +1059,29 @@ async def test_notifier_that_runs_something(
     assert reaches_protected(hass, "script.target") is reaches
     assert reaches_protected(hass, "script.group") is reaches
     assert not reaches_protected(hass, "script.other")
+
+
+@pytest.mark.parametrize(
+    ("platform", "reaches"), [("mqtt", True), ("knx", True), ("some_phone", False)]
+)
+@pytest.mark.parametrize("by", ["entity_id", "area_id"])
+async def test_message_to_a_bus(
+    hass: HomeAssistant, house: House, platform: str, reaches: bool, by: str
+):
+    """These send the message to a topic or address, where a door may listen."""
+    _add(hass, house, "notify.bus", "Bus", "Study", "unknown", platform=platform)
+    target = {"entity_id": "notify.bus", "area_id": house.areas["Study"]}[by]
+    entity_id = await _add_script(
+        hass,
+        [
+            {
+                "action": "notify.send_message",
+                "target": {by: target},
+                "data": {"message": "open"},
+            }
+        ],
+    )
+    assert reaches_protected(hass, entity_id) is reaches
 
 
 OPEN_GARAGE = {"action": "cover.open_cover", "target": {"entity_id": GARAGE}}
@@ -1556,7 +1749,12 @@ async def test_read_only_tools_exist(hass: HomeAssistant, house: House):
 
 @pytest.mark.parametrize(
     "table",
-    ["ACCEPTED_ACTION_DOMAINS", "OPAQUE_NOTIFIERS", "UNDERSTOOD_ACTION_DOMAINS"],
+    [
+        "ACCEPTED_ACTION_DOMAINS",
+        "OPAQUE_NOTIFIERS",
+        "OPAQUE_NOTIFY_PLATFORMS",
+        "UNDERSTOOD_ACTION_DOMAINS",
+    ],
 )
 def test_listed_components_exist(table: str):
     names = getattr(guard, table)
@@ -1580,6 +1778,35 @@ def test_accepted_device_actions_exist():
     assert guard.ACCEPTED_DEVICE_ACTIONS == {("mobile_app", "notify")}
     source = Path(components.__path__[0]) / "mobile_app" / "device_action.py"
     assert 'CONF_TYPE: "notify"' in source.read_text()
+
+
+def _platform_source(platform: str, domain: str) -> str:
+    folder = Path(components.__path__[0]) / platform
+    return (folder / f"{domain}.py").read_text()
+
+
+def test_every_listed_door_has_a_test():
+    tested = {(platform, domain) for platform, domain, *_ in LOOKS_ORDINARY}
+    assert tested == (
+        guard.PROTECTED_PLATFORMS
+        | guard.PROTECTED_TRANSLATION_KEYS.keys()
+        | guard.PROTECTED_UNIQUE_ID_ENDINGS.keys()
+    )
+
+
+def test_listed_doors_exist():
+    for platform, domain in guard.PROTECTED_PLATFORMS:
+        assert _component_exists(platform)
+        assert _platform_source(platform, domain)
+    for (platform, domain), keys in guard.PROTECTED_TRANSLATION_KEYS.items():
+        source = _platform_source(platform, domain)
+        for key in keys - {None}:
+            assert f'"{key.removesuffix("_instance")}"' in source, (platform, key)
+    for (platform, domain), endings in guard.PROTECTED_UNIQUE_ID_ENDINGS.items():
+        # The endings come from constants such as OverkizCommand.CYCLE.
+        source = _platform_source(platform, domain).replace("_", "").lower()
+        for ending in endings:
+            assert f".{ending.removeprefix('-').lower()}" in source, ending
 
 
 def test_opaque_actions_exist():

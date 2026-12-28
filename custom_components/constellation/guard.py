@@ -33,6 +33,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent, llm
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.group import get_group_entities
 from homeassistant.helpers.target import (
     TargetSelection,
@@ -48,6 +49,79 @@ REFUSAL = "Locks, alarms and garage doors are switched off for voice control."
 # For a call that is wrong or that the guard failed on, so the model doesn't
 # blame a lock for its own mistake. Nothing runs in this case either.
 UNCHECKED = "This request could not be checked, so it was not run."
+
+# Some integrations release a door or change an alarm with a plain button, switch
+# or select. These tables list the ones in Home Assistant 2026.10.4, by
+# integration and entity domain. They can't be complete: anything not listed
+# here looks like any other button or switch.
+
+# Every entity of these counts.
+PROTECTED_PLATFORMS = {
+    ("axis", "switch"),  # Relays, which open the door on a door station.
+    ("bosch_alarm", "switch"),  # Unlocks doors, and switches panel outputs.
+    ("elkm1", "switch"),  # Outputs of the alarm panel.
+    ("elmax", "switch"),  # Outputs of the alarm panel.
+    ("envisalink", "switch"),  # Bypasses zones of the alarm.
+    ("homematicip_cloud", "button"),  # Garage door and door opener buttons only.
+    ("ring", "button"),  # Opens the door on an intercom, and nothing else.
+    ("risco", "switch"),  # Bypasses zones of the alarm.
+    ("satel_integra", "switch"),  # Outputs of the alarm panel.
+    ("totalconnect", "button"),  # Bypasses zones of the alarm.
+    ("unifi_access", "button"),  # Unlocks a door.
+    ("unifi_access", "select"),  # Sets a rule that can keep a door unlocked.
+    ("unifi_access", "switch"),  # Unlocks or locks every door in an emergency.
+    ("wirelesstag", "switch"),  # Arms and disarms the sensors.
+    ("yale_smart_alarm", "button"),  # Sets off the alarm.
+}
+# Of these, only entities with one of these translation keys count.
+PROTECTED_TRANSLATION_KEYS: dict[tuple[str, str], set[str | None]] = {
+    # Switches the automations of the alarm system on and off.
+    ("abode", "switch"): {"automation"},
+    # May open a gate, the integration doesn't say what it moves.
+    ("blebox", "button"): {"open", "second_output"},
+    # Sets off a smoke detector as a burglar alarm.
+    ("bosch_shc", "switch"): {"intrusion_alarm"},
+    # The relays have no key, the other buttons do.
+    ("doorbird", "button"): {None},
+    # Moves a gate or garage door. The plain impulse has no key.
+    ("homee", "button"): {
+        None,
+        "briefly_open",
+        "briefly_open_instance",
+        "impulse_instance",
+        "open_partial",
+        "open_partial_instance",
+        "permanently_open",
+        "permanently_open_instance",
+        "ventilate",
+        "ventilate_instance",
+    },
+    # Opens a gate, or sets off an alarm.
+    ("microbees", "button"): {"button_gate", "button_panic"},
+    # Moves a gate or garage door, or arms zones of an alarm.
+    ("overkiz", "select"): {
+        "active_zones",
+        "open_closed_partial",
+        "open_closed_pedestrian",
+    },
+    # Picks a scene such as "home" or "disarm" on the recorder.
+    ("reolink", "select"): {"scene_mode"},
+    # Sends the car's garage door signal.
+    ("tesla_fleet", "button"): {"homelink"},
+    ("teslemetry", "button"): {"homelink"},
+    ("tessie", "button"): {"trigger_homelink"},
+    # Picks what the alarm watches.
+    ("unifiprotect", "select"): {"nvr_arm_profile"},
+    # Relay outputs, which can drive a door or a gate.
+    ("unifiprotect", "switch"): {"relay_output"},
+}
+# These have no translation key, but their unique id ends in one of these.
+PROTECTED_UNIQUE_ID_ENDINGS = {
+    # "Toggle", which moves a garage door that only knows one command.
+    ("overkiz", "button"): ("-cycle",),
+    # Arms and disarms an alarm that reports no state.
+    ("overkiz", "switch"): ("-StatelessAlarmController",),
+}
 
 # The assistant whose exposed entities a call may use.
 ASSISTANT = "conversation"
@@ -190,12 +264,18 @@ OPAQUE_ACTIONS = {
 }
 # What can be behind notify.<name> that does more than deliver a message.
 OPAQUE_NOTIFIERS = {
+    "aws",  # Runs a function or puts the message on a queue.
     "command_line",  # Runs a command with the message as its input.
     "google_assistant_sdk",  # Speaks to Google Assistant.
     "homematic",  # Writes a device value.
     "joaoapps_join",  # Sends commands to a phone.
     "llamalab_automate",  # Starts a flow on a phone.
     "rest",  # Sends a web request.
+}
+# The same for notify entities, by the integration they come from.
+OPAQUE_NOTIFY_PLATFORMS = {
+    "knx",  # Writes the message to a group address.
+    "mqtt",  # Publishes the message to a topic.
 }
 
 # Actions in the script domain that aren't the name of a script.
@@ -279,13 +359,40 @@ def is_protected(hass: HomeAssistant, entity_id: str) -> bool:
 
 
 def _is_protected_itself(hass: HomeAssistant, entity_id: str) -> bool:
-    """Return True for a lock, an alarm panel, or a garage, gate or door cover."""
+    """Return True for a lock, an alarm panel, or a garage, gate or door cover.
+
+    Also for the buttons, switches and selects that do the work of one.
+    """
     domain = entity_id.partition(".")[0]
-    if domain in PROTECTED_DOMAINS:
+    if domain in PROTECTED_DOMAINS or _is_listed(hass, entity_id):
         return True
     if domain != "cover":
         return False
     return not PROTECTED_COVER_CLASSES.isdisjoint(_cover_classes(hass, entity_id))
+
+
+def _is_listed(hass: HomeAssistant, entity_id: str) -> bool:
+    """Return True for an entity that one of the tables at the top describes."""
+    key = (_platform(hass, entity_id), entity_id.partition(".")[0])
+    if key in PROTECTED_PLATFORMS:
+        return True
+    translation_keys = PROTECTED_TRANSLATION_KEYS.get(key, set())
+    endings = PROTECTED_UNIQUE_ID_ENDINGS.get(key, ())
+    if (entry := er.async_get(hass).async_get(entity_id)) is None:
+        # Nothing to tell it apart by, so the whole integration counts.
+        return bool(translation_keys or endings)
+    return entry.translation_key in translation_keys or str(entry.unique_id).endswith(
+        tuple(endings)
+    )
+
+
+def _platform(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return the integration that an entity comes from."""
+    if entry := er.async_get(hass).async_get(entity_id):
+        return entry.platform
+    # Entities without a unique id aren't in the registry.
+    source = entity_sources(hass).get(entity_id)
+    return source["domain"] if source else None
 
 
 def _cover_classes(hass: HomeAssistant, entity_id: str) -> set[str]:
@@ -540,6 +647,11 @@ def _intent_constraints(
 def _reaches(hass: HomeAssistant, entity_id: str, seen: set[str]) -> bool:
     entity_id = entity_id.strip().lower()
     if is_protected(hass, entity_id):
+        return True
+    if (
+        entity_id.startswith("notify.")
+        and _platform(hass, entity_id) in OPAQUE_NOTIFY_PLATFORMS
+    ):
         return True
     if entity_id in seen:
         # Already being followed further up, so it adds nothing new here.
