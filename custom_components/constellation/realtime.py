@@ -14,6 +14,8 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import AUDIO_RATE, KEY_CHECK_URL, REALTIME_URL
 
 TIMEOUT_S = 10
+# How often to ping an open socket. Without an answer, it closes.
+HEARTBEAT_S = 20
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
 _REFERER = "https://github.com/ajachierno/ha-constellation"
@@ -89,6 +91,7 @@ async def connect(
             return await session.ws_connect(
                 f"{REALTIME_URL}?model={model}",
                 headers=headers,
+                heartbeat=HEARTBEAT_S,
                 max_msg_size=MAX_MESSAGE_BYTES,
             )
     except aiohttp.WSServerHandshakeError as err:

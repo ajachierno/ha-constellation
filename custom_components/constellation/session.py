@@ -11,6 +11,7 @@ import asyncio
 import base64
 import logging
 import re
+from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -43,8 +44,8 @@ BYTES_PER_S = AUDIO_RATE * 2
 MAX_FRAME_BYTES = 64 * 1024
 # How far the microphone may run ahead of the clock.
 BURST_BYTES = 2 * BYTES_PER_S
-# Audio is dropped while this many messages wait for a slow connection.
-MAX_WAITING = 500
+# How much audio may wait for a slow connection. The oldest is dropped first.
+MAX_WAITING_BYTES = 2 * BYTES_PER_S
 # How long OpenRouter gets to say goodbye before the connection is cut.
 CLOSE_S = 3
 MAX_ERRORS_LOGGED = 5
@@ -76,7 +77,11 @@ class Call:
         self._timers = CallTimers(hass, self._data.usage, self._options, self._end_soon)
 
         self._task: asyncio.Task[None] | None = None
-        self._outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        # What waits to go upstream. Audio is kept apart, with its size.
+        self._outbox: deque[dict[str, Any]] = deque()
+        self._audio: deque[tuple[int, str]] = deque()
+        self._audio_bytes = 0
+        self._has_mail = asyncio.Event()
         self._started_at = hass.loop.time()
         self._open = False
         self._ended = False
@@ -132,9 +137,14 @@ class Call:
             return
         if not 0 < size <= MAX_FRAME_BYTES or size % 2:
             return
-        if not self._within_budget(size) or self._outbox.qsize() >= MAX_WAITING:
+        self._timers.card_seen()
+        if not self._within_budget(size):
             return
-        self._emit({"type": EVENTS["audioAppend"], "audio": data})
+        self._audio.append((size, data))
+        self._audio_bytes += size
+        while self._audio_bytes > MAX_WAITING_BYTES:
+            self._audio_bytes -= self._audio.popleft()[0]
+        self._has_mail.set()
 
     def _within_budget(self, size: int) -> bool:
         """Return False for audio that runs too far ahead of the clock."""
@@ -234,9 +244,21 @@ class Call:
     async def _write(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         try:
             while True:
-                await ws.send_json(await self._outbox.get())
+                while event := self._next_to_send():
+                    await ws.send_json(event)
+                self._has_mail.clear()
+                await self._has_mail.wait()
         except ConnectionError:
             self._finish("upstream_closed")
+
+    def _next_to_send(self) -> dict[str, Any] | None:
+        if self._outbox:
+            return self._outbox.popleft()
+        if self._audio:
+            size, data = self._audio.popleft()
+            self._audio_bytes -= size
+            return {"type": EVENTS["audioAppend"], "audio": data}
+        return None
 
     async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         async for message in ws:
@@ -254,7 +276,8 @@ class Call:
     @callback
     def _emit(self, event: dict[str, Any]) -> None:
         if self._open:
-            self._outbox.put_nowait(event)
+            self._outbox.append(event)
+            self._has_mail.set()
 
     # What OpenRouter says
 
@@ -275,6 +298,7 @@ class Call:
 
     @callback
     def _on_response_created(self, event: dict[str, Any]) -> None:
+        self._timers.restart_silence()
         self._configured = self._responding = True
         self._cut = False
         self._show("thinking")
@@ -298,13 +322,19 @@ class Call:
     @callback
     def _on_audio(self, event: dict[str, Any]) -> None:
         if (data := _text(event.get("delta"))) and not self._cut:
-            self._send({"type": "audio", "data": data})
+            self._send_speech({"type": "audio", "data": data})
             self._show("speaking")
 
     @callback
     def _on_words(self, event: dict[str, Any]) -> None:
         if (text := _text(event.get("delta"))) and not self._cut:
-            self._send({"type": "words", "text": text})
+            self._send_speech({"type": "words", "text": text})
+
+    @callback
+    def _send_speech(self, message: dict[str, Any]) -> None:
+        """Send a piece of the reply, unless the card may have stopped reading."""
+        if self._timers.card_listens:
+            self._send(message)
 
     @callback
     def _on_speech_started(self, event: dict[str, Any]) -> None:
@@ -315,6 +345,7 @@ class Call:
 
     @callback
     def _on_speech_stopped(self, event: dict[str, Any]) -> None:
+        self._timers.restart_silence()
         self._show("thinking")
 
     @callback

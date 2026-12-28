@@ -1,10 +1,14 @@
 """Small helpers shared by the tests."""
 
 import asyncio
+import json
 from collections.abc import Callable
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import llm
+
+from custom_components.constellation.const import DOMAIN
 
 
 def about(seconds: float):
@@ -25,3 +29,43 @@ async def until(condition: Callable[[], object]) -> None:
             if condition():
                 return
             await asyncio.sleep(0.005)
+
+
+def tool_call(name: str, args: dict | str, call_id: str = "call_1") -> dict:
+    return {
+        "type": "response.function_call_arguments.done",
+        "name": name,
+        "call_id": call_id,
+        "arguments": args if isinstance(args, str) else json.dumps(args),
+    }
+
+
+class StubTool(llm.Tool):
+    """A tool that only reads, so that the guard lets it through."""
+
+    description = "A test tool"
+    annotations = llm.ToolAnnotations(read_only=True)
+    integration = DOMAIN
+
+    def __init__(self, name: str, answer) -> None:
+        self.name = name
+        self.answer = answer
+        self.args: list[dict] = []
+
+    async def async_call(self, hass, tool_input, llm_context) -> llm.ToolResult:
+        self.args.append(tool_input.tool_args)
+        return llm.ToolResult(data=await self.answer())
+
+
+class SlowTool(StubTool):
+    """A tool that answers when the test says so."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name, self._wait)
+        self.go = asyncio.Event()
+        self.finished = False
+
+    async def _wait(self) -> dict:
+        await self.go.wait()
+        self.finished = True
+        return {"from": self.name}

@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 
+import aiohttp
 import pytest
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.components.light import ColorMode, LightEntity
@@ -24,17 +25,27 @@ from custom_components.constellation import session, tools
 from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
 from custom_components.constellation.guard import REFUSAL
 from custom_components.constellation.session import Call
-from tests.common import about, settle, until
+from tests.common import SlowTool, StubTool, about, settle, tool_call, until
 from tests.fake_openrouter import FakeSocket
 
 pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
 KEY = "test-key-good"
 SECOND = b"\x01\x00" * 24000  # One second of audio.
+FRAME = base64.b64encode(b"\x01\x02").decode()
 
 
 def b64(data: bytes) -> str:
     return base64.b64encode(data).decode()
+
+
+def listen(clock, seconds: float, *calls: Call) -> None:
+    """Let time pass while the cards keep sending audio, as they always do."""
+    while seconds > 0:
+        clock.tick(min(seconds, 2))
+        seconds -= 2
+        for call in calls:
+            call.append_audio(FRAME)
 
 
 class Card:
@@ -83,37 +94,6 @@ class TestLock(LockEntity):
         self._attr_is_locked = False
 
 
-class StubTool(llm.Tool):
-    """A tool that only reads, so that the guard lets it through."""
-
-    description = "A test tool"
-    annotations = llm.ToolAnnotations(read_only=True)
-    integration = DOMAIN
-
-    def __init__(self, name: str, answer) -> None:
-        self.name = name
-        self.answer = answer
-        self.args: list[dict] = []
-
-    async def async_call(self, hass, tool_input, llm_context) -> llm.ToolResult:
-        self.args.append(tool_input.tool_args)
-        return llm.ToolResult(data=await self.answer())
-
-
-class SlowTool(StubTool):
-    """A tool that answers when the test says so."""
-
-    def __init__(self, name: str) -> None:
-        super().__init__(name, self._wait)
-        self.go = asyncio.Event()
-        self.finished = False
-
-    async def _wait(self) -> dict:
-        await self.go.wait()
-        self.finished = True
-        return {"from": self.name}
-
-
 @pytest.fixture
 async def house(hass: HomeAssistant) -> dict:
     """A light and a lock that voice control may see."""
@@ -127,21 +107,6 @@ async def house(hass: HomeAssistant) -> dict:
         assert hass.states.get(entity_id)
         async_expose_entity(hass, "conversation", entity_id, True)
     return entities
-
-
-@pytest.fixture
-def add_tools(monkeypatch):
-    """Add tools to the ones Home Assistant offers."""
-    extra: list[llm.Tool] = []
-    original = llm.async_get_api
-
-    async def get_api(*args):
-        api = await original(*args)
-        api.tools.extend(extra)
-        return api
-
-    monkeypatch.setattr(llm, "async_get_api", get_api)
-    return lambda *new: extra.extend(new)
 
 
 @pytest.fixture
@@ -215,15 +180,6 @@ async def assert_over(hass, call, card, socket, reason, seconds=None) -> None:
     assert data.usage.seconds_today() == counted
     assert data.usage._cancel_timer is None
     assert card.reasons == [reason]
-
-
-def tool_call(name: str, args: dict | str, call_id: str = "call_1") -> dict:
-    return {
-        "type": "response.function_call_arguments.done",
-        "name": name,
-        "call_id": call_id,
-        "arguments": args if isinstance(args, str) else json.dumps(args),
-    }
 
 
 CREATED = {"type": "response.created", "response": {}}
@@ -324,11 +280,11 @@ async def test_tool_that_cannot_be_described_is_left_out(
 async def test_running_call_keeps_its_options(hass, clock, start_call):
     first, card, socket = await start_call(max_call_minutes=5, silence_seconds=600)
     second, _, _ = await start_call(max_call_minutes=1)
-    clock.tick(61)
+    listen(clock, 61, first, second)
     await settle(hass)
     calls = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.calls
     assert calls == {first}
-    clock.tick(240)
+    listen(clock, 240, first)
     await assert_over(hass, first, card, socket, "max_length")
 
 
@@ -374,6 +330,34 @@ async def test_audio_far_ahead_of_the_clock_is_dropped(clock, start_call):
     sent = [e for e in socket.received if e["type"] == "input_audio_buffer.append"]
     assert 30 <= len(sent) <= 32
     assert not card.reasons
+
+
+async def test_slow_connection_keeps_the_latest_audio(clock, start_call, monkeypatch):
+    call, card, socket = await start_call()
+    go = asyncio.Event()
+    original = aiohttp.ClientWebSocketResponse.send_json
+
+    async def slow(ws, event):
+        await go.wait()
+        await original(ws, event)
+
+    monkeypatch.setattr(aiohttp.ClientWebSocketResponse, "send_json", slow)
+    # Six seconds in pieces of half a second, each of them different.
+    frames = [b64(bytes([n, 0]) * 12000) for n in range(12)]
+    for frame in frames:
+        clock.tick(0.5)
+        call.append_audio(frame)
+        await asyncio.sleep(0.005)
+    await socket.push(tool_call("no_such_tool", {}))
+    await card.wait({"type": "state", "state": "thinking"})
+    go.set()
+    await until(lambda: len(socket.received) == 8)
+    sent = [e["audio"] for e in socket.received if "audio" in e]
+    # The first one was on its way already, then the last two seconds.
+    assert sent == [frames[0], *frames[-4:]]
+    # Everything that isn't audio still gets there.
+    kinds = [e["type"] for e in socket.received if "audio" not in e]
+    assert kinds == ["session.update", "conversation.item.create", "response.create"]
 
 
 async def test_audio_outside_a_call_is_dropped(make_call, fake_openrouter):
@@ -656,10 +640,10 @@ async def test_unexpected_error_while_connecting(hass, make_call, monkeypatch, c
 
 async def test_max_length(hass, clock, start_call):
     call, card, socket = await start_call(silence_seconds=600)
-    clock.tick(300)
+    listen(clock, 300, call)
     await socket.push(DONE)
     await card.wait({"type": "reply_end"})
-    clock.tick(298)
+    listen(clock, 298, call)
     await settle(hass)
     assert not card.reasons
     clock.tick(2)
@@ -667,14 +651,22 @@ async def test_max_length(hass, clock, start_call):
     assert socket.client_closed
 
 
-@pytest.mark.parametrize("event", [{"type": "input_audio_buffer.speech_started"}, DONE])
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "input_audio_buffer.speech_started"},
+        {"type": "input_audio_buffer.speech_stopped"},
+        CREATED,
+        DONE,
+    ],
+)
 async def test_silence(hass, clock, start_call, event):
     call, card, socket = await start_call()
-    clock.tick(100)
+    listen(clock, 100, call)
     count = len(card.messages)
     await socket.push(event)
     await until(lambda: len(card.messages) > count)
-    clock.tick(118)
+    listen(clock, 118, call)
     # Other events don't count as somebody speaking.
     await socket.push({"type": "response.output_audio_transcript.delta", "delta": "x"})
     await card.wait({"type": "words", "text": "x"})
@@ -684,13 +676,90 @@ async def test_silence(hass, clock, start_call, event):
     assert socket.client_closed
 
 
+async def test_silence_without_a_word(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30)
+    listen(clock, 28, call)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(2.1)
+    await assert_over(hass, call, card, socket, "silence", seconds=30)
+    assert socket.client_closed
+
+
+async def test_long_question_and_slow_answer(hass, clock, start_call):
+    call, card, socket = await start_call(silence_seconds=30)
+    listen(clock, 20, call)
+    await socket.push({"type": "input_audio_buffer.speech_started"})
+    await card.wait({"type": "state", "state": "hearing"})
+    listen(clock, 28, call)
+    await socket.push({"type": "input_audio_buffer.speech_stopped"})
+    await card.wait({"type": "state", "state": "thinking"})
+    # The answer starts just before the limit, and takes a while as well.
+    listen(clock, 28, call)
+    await socket.push(CREATED)
+    await socket.push({"type": "response.output_audio.delta", "delta": "AAAA"})
+    await card.wait({"type": "state", "state": "speaking"})
+    listen(clock, 28, call)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(2.1)
+    await assert_over(hass, call, card, socket, "silence")
+
+
+WORDS = {"type": "response.output_audio_transcript.delta", "delta": "x"}
+AUDIO = {"type": "response.output_audio.delta", "delta": "AAAA"}
+
+
+@pytest.mark.parametrize("frames", [0, 1])
+async def test_card_that_stops_sending_audio(hass, clock, start_call, frames):
+    """It may have stopped reading too, and then what it is sent piles up."""
+    call, card, socket = await start_call()
+    for _ in range(frames):
+        clock.tick(8)
+        call.append_audio(FRAME)
+    clock.tick(2.5)
+    await socket.push(AUDIO)
+    await socket.push(WORDS)
+    await card.wait({"type": "words", "text": "x"})
+    clock.tick(0.6)
+    await socket.push(AUDIO)
+    await socket.push(WORDS)
+    await socket.push(DONE)
+    await card.wait({"type": "reply_end"})
+    assert len(card.of("audio")) == len(card.of("words")) == 1
+
+    clock.tick(6)
+    await settle(hass)
+    assert not card.reasons
+    clock.tick(1.1)
+    await assert_over(hass, call, card, socket, "no_audio", seconds=10 + 8 * frames)
+    assert socket.client_closed
+
+
+async def test_card_that_starts_sending_again(hass, clock, start_call):
+    call, card, socket = await start_call()
+    clock.tick(8)
+    # Something that is no audio doesn't count.
+    call.append_audio("not base64!")
+    await socket.push(WORDS)
+    await socket.push(DONE)
+    await card.wait({"type": "reply_end"})
+    assert not card.of("words")
+    call.append_audio(FRAME)
+    await socket.push(WORDS)
+    await card.wait({"type": "words", "text": "x"})
+    clock.tick(8)
+    await settle(hass)
+    assert not card.reasons
+
+
 async def test_daily_limit_runs_out_during_a_call(hass, clock, start_call):
     call, card, socket = await start_call(daily_minutes=1)
     usage_of(hass).add(20)
-    clock.tick(30)
+    listen(clock, 30, call)
     await settle(hass)
     assert not card.reasons
-    clock.tick(9)
+    listen(clock, 9, call)
     await settle(hass)
     assert not card.reasons
     clock.tick(1.1)
@@ -709,26 +778,26 @@ async def test_no_call_once_the_day_is_used_up(hass, make_call, fake_openrouter)
 
 async def test_upstream_closes(hass, clock, start_call):
     call, card, socket = await start_call()
-    clock.tick(12)
+    clock.tick(8)
     await socket.close(1011)
-    await assert_over(hass, call, card, socket, "upstream_closed", seconds=12)
+    await assert_over(hass, call, card, socket, "upstream_closed", seconds=8)
 
 
 async def test_user_ends(hass, clock, start_call, caplog):
     caplog.set_level(logging.INFO)
     call, card, socket = await start_call()
-    clock.tick(12)
+    clock.tick(8)
     await call.end("user")
     # The socket is closed by the time end() returns, as far as we can tell.
     assert call._task.done()
-    await assert_over(hass, call, card, socket, "user", seconds=12)
+    await assert_over(hass, call, card, socket, "user", seconds=8)
     assert socket.client_closed
     lines = [r for r in caplog.records if r.name == session.__name__]
     assert len(lines) == 1
     assert lines[0].levelno == logging.INFO
     message = lines[0].getMessage()
     assert "test-user" in message
-    assert "12 seconds" in message
+    assert "8 seconds" in message
     assert "user" in message.replace("test-user", "")
 
 
@@ -743,7 +812,7 @@ async def test_limits_that_race(hass, clock, start_call):
     call, card, socket = await start_call(
         max_call_minutes=1, silence_seconds=60, daily_minutes=1
     )
-    clock.tick(61)
+    listen(clock, 61, call)
     await card.wait_ended()
     await assert_over(hass, call, card, socket, card.reasons[0], seconds=61)
 
@@ -796,6 +865,39 @@ async def test_openrouter_does_not_answer_the_close(
     assert call._task.done()
 
 
+async def test_user_ends_while_openrouter_is_deaf(hass, make_call, fake_openrouter):
+    fake_openrouter.deaf = True
+    call, card = await make_call()
+    await call.start()
+    socket = await fake_openrouter.wait_connected()
+    await card.wait({"type": "state", "state": "ready"})
+    await call.end("user")
+    assert call._task.done()
+    await assert_over(hass, call, card, socket, "user", seconds=0)
+
+
+async def test_openrouter_goes_silent(hass, clock, make_call, fake_openrouter):
+    """A connection that has died without a word. Nobody answers our pings."""
+    fake_openrouter.deaf = True
+    call, card = await make_call()
+    await call.start()
+    socket = await fake_openrouter.wait_connected()
+    await card.wait({"type": "state", "state": "ready"})
+    listen(clock, 22, call)
+    await settle(hass)
+    assert not card.reasons
+    listen(clock, 12, call)
+    await assert_over(hass, call, card, socket, "upstream_closed", seconds=34)
+
+
+async def test_pings_are_answered(hass, clock, start_call):
+    call, card, _ = await start_call()
+    for _ in range(5):
+        listen(clock, 22, call)
+        await settle(hass)
+    assert not card.reasons
+
+
 @pytest.mark.parametrize("error", [ConnectionResetError, RuntimeError])
 async def test_error_while_sending(hass, start_call, monkeypatch, error):
     call, card, socket = await start_call()
@@ -804,8 +906,6 @@ async def test_error_while_sending(hass, start_call, monkeypatch, error):
         raise error
 
     monkeypatch.setattr("aiohttp.ClientWebSocketResponse.send_json", broken)
-    # The first one goes to the method the call is already waiting to use.
-    call.append_audio(b64(b"\x01\x02"))
     call.append_audio(b64(b"\x01\x02"))
     await assert_over(hass, call, card, socket, "upstream_closed", seconds=0)
     assert socket.client_closed

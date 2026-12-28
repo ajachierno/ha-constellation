@@ -1,7 +1,9 @@
 """The commands the dashboard card uses."""
 
 import base64
+import gc
 import json
+import weakref
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components import constellation
 from custom_components.constellation import session
 from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
-from tests.common import about, settle, until
+from tests.common import SlowTool, about, settle, tool_call, until
 
 pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
@@ -200,12 +202,45 @@ async def test_lost_connection_ends_the_call(
     assert reasons(caplog) == ["user"]
 
 
+@pytest.mark.parametrize("how", ["connection lost", "unload"])
+async def test_end_during_a_tool(
+    hass, set_up, hass_ws_client, fake_openrouter, add_tools, caplog, how
+):
+    caplog.set_level("INFO")
+    slow = SlowTool("test__slow")
+    add_tools(slow)
+    entry = await set_up(house_control=True)
+    data = entry.runtime_data
+    client = await hass_ws_client(hass)
+    call, socket = await start_call(client, fake_openrouter)
+    await socket.push(tool_call("test__slow", {}))
+    await next_events(client, call, {"type": "state", "state": "working"})
+    if how == "unload":
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await next_events(client, call, ended("stopped"))
+    else:
+        await client.close()
+    await socket.wait_client_closed()
+    assert reasons(caplog) == ["stopped" if how == "unload" else "user"]
+    assert not data.calls
+    assert data.usage._cancel_timer is None
+    seconds = data.usage.seconds_today()
+
+    # The tool still finishes, and nobody hears about it.
+    slow.go.set()
+    await until(lambda: slow.finished)
+    await settle(hass)
+    assert [event["type"] for event in socket.received] == ["session.update"]
+    assert data.usage.seconds_today() == seconds
+
+
 async def test_second_call_replaces_the_first(
-    hass, set_up, hass_ws_client, fake_openrouter
+    hass, clock, set_up, hass_ws_client, fake_openrouter
 ):
     entry = await set_up()
     client = await hass_ws_client(hass)
     first, first_socket = await start_call(client, fake_openrouter)
+    clock.tick(2.1)
     await client.send_json_auto_id({"type": "constellation/call"})
     await next_events(client, first, ended("replaced"))
     await first_socket.wait_client_closed()
@@ -219,6 +254,52 @@ async def test_second_call_replaces_the_first(
     assert not second_socket.closed
 
 
+async def test_starts_right_after_each_other_are_refused(
+    hass, clock, set_up, hass_ws_client, fake_openrouter
+):
+    entry = await set_up()
+    client = await hass_ws_client(hass)
+    call, socket = await start_call(client, fake_openrouter)
+    [running] = entry.runtime_data.calls
+    clock.tick(1)
+    result = await ask(client, "constellation/call")
+    assert result["error"]["code"] == "too_many_requests"
+    assert entry.runtime_data.calls == {running}
+    assert not socket.closed
+
+    # Hanging up first doesn't get around it.
+    assert (await ask(client, "unsubscribe_events", subscription=call))["success"]
+    result = await ask(client, "constellation/call")
+    assert result["error"]["code"] == "too_many_requests"
+    assert fake_openrouter.upgrades == 1
+
+    # Another connection has its own count, and time heals this one.
+    await start_call(await hass_ws_client(hass), fake_openrouter)
+    clock.tick(1.1)
+    await start_call(client, fake_openrouter)
+
+
+async def test_ended_calls_are_let_go(
+    hass, clock, set_up, hass_ws_client, fake_openrouter
+):
+    entry = await set_up()
+    client = await hass_ws_client(hass)
+    calls, ids = [], []
+    for _ in range(4):
+        call, _ = await start_call(client, fake_openrouter)
+        ids.append(call)
+        calls += [weakref.ref(call) for call in entry.runtime_data.calls]
+        clock.tick(2.1)
+    assert len(calls) == 4
+    await until(lambda: all(socket.closed for socket in fake_openrouter.sockets[:3]))
+    await settle(hass)
+    gc.collect()
+    assert [ref() is None for ref in calls] == [True, True, True, False]
+    # The card can still let go of all of them.
+    for call in ids:
+        assert (await ask(client, "unsubscribe_events", subscription=call))["success"]
+
+
 async def test_two_connections_hold_two_calls(
     hass, clock, set_up, hass_ws_client, fake_openrouter
 ):
@@ -228,15 +309,15 @@ async def test_two_connections_hold_two_calls(
     first, first_socket = await start_call(one, fake_openrouter)
     second, second_socket = await start_call(two, fake_openrouter)
     assert len(entry.runtime_data.calls) == 2
-    clock.tick(20)
+    clock.tick(6)
     assert (await ask(one, "unsubscribe_events", subscription=first))["success"]
     await first_socket.wait_client_closed()
-    assert usage.seconds_today() == about(40)
+    assert usage.seconds_today() == about(12)
     assert not second_socket.closed
-    clock.tick(10)
+    clock.tick(3)
     assert (await ask(two, "unsubscribe_events", subscription=second))["success"]
     await second_socket.wait_client_closed()
-    assert usage.seconds_today() == about(50)
+    assert usage.seconds_today() == about(15)
 
 
 # audio
@@ -279,11 +360,11 @@ async def test_unload_ends_every_call(
     one, two = await hass_ws_client(hass), await hass_ws_client(hass)
     first, first_socket = await start_call(one, fake_openrouter)
     second, second_socket = await start_call(two, fake_openrouter)
-    clock.tick(15)
+    clock.tick(8)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
     # Saved already, because a reload reads it again right after this.
-    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(30)
+    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(16)
     await next_events(one, first, ended("stopped"))
     await next_events(two, second, ended("stopped"))
     await first_socket.wait_client_closed()
@@ -294,7 +375,7 @@ async def test_unload_ends_every_call(
     assert (await ask(one, "constellation/call"))["error"]["code"] == "not_configured"
     assert not (await ask(one, "constellation/info"))["result"]["configured"]
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert entry.runtime_data.usage.seconds_today() == about(30)
+    assert entry.runtime_data.usage.seconds_today() == about(16)
 
 
 async def test_unload_while_connecting(hass, set_up, hass_ws_client, fake_openrouter):
@@ -324,13 +405,13 @@ async def test_stop_event_ends_every_call(
     client = await hass_ws_client(hass)
     _, socket = await start_call(client, fake_openrouter)
     [call] = entry.runtime_data.calls
-    clock.tick(15)
+    clock.tick(8)
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
     await socket.wait_client_closed()
     await settle(hass)
     assert reasons(caplog) == ["stopped"]
     assert not entry.runtime_data.calls
-    assert entry.runtime_data.usage.seconds_today() == about(15)
+    assert entry.runtime_data.usage.seconds_today() == about(8)
     assert_no_timers(call)
 
 
@@ -344,9 +425,9 @@ async def test_home_assistant_shuts_down(
     client = await hass_ws_client(hass)
     _, socket = await start_call(client, fake_openrouter)
     [call] = entry.runtime_data.calls
-    clock.tick(15)
+    clock.tick(8)
     await hass.async_stop(force=True)
     await socket.wait_client_closed()
     assert reasons(caplog) == ["stopped"]
-    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(15)
+    assert hass_storage["constellation.usage"]["data"]["seconds"] == about(8)
     assert_no_timers(call)
