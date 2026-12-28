@@ -96,7 +96,9 @@ While "Allow locks, alarms and garage doors" is off, which is the default, the v
 
 The voice can still tell you the state of anything you have exposed, including whether a door is locked.
 
-> Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for anything you have wired to a door yourself: a relay, smart plug or button pusher, a template entity (one you define with a formula), or an entity from MQTT or ESPHome, two common ways to connect home-built devices. Do not expose to Assist anything that opens a door through a generic relay. If you do, anyone who can start a call can operate it, even with the option off.
+> Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for anything you have wired to a door yourself: a relay, smart plug or button pusher, a template entity (one you define with a formula), or an entity from MQTT or ESPHome, two common ways to connect home-built devices. If one of these is exposed to Assist, anyone who can start a call can operate it, even with the option off.
+>
+> Home Assistant exposes switches and covers to Assist by default, so a door relay may already be on the list. Before your first call, go to Settings, then Voice assistants, then Expose, and take off anything that opens a door through a generic relay.
 
 The rule also does not catch these:
 
