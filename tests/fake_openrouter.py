@@ -6,6 +6,7 @@ server and points ``realtime.REALTIME_URL`` and ``realtime.KEY_CHECK_URL`` at it
 Set before the request:
     upgrade_status   reject the websocket upgrade with this HTTP status
     upgrade_hang     never answer the websocket upgrade
+    deaf             accept sockets, but read nothing from them, not even a close
     key_status       status returned by the key check (default 200)
     key_hang         never answer the key check
 
@@ -81,6 +82,10 @@ class FakeSocket:
     async def wait_closed(self) -> None:
         await asyncio.wait_for(self._closed.wait(), WAIT_S)
 
+    def cut(self) -> None:
+        """Take note that the connection is gone."""
+        self._closed.set()
+
     async def read(self) -> None:
         """Take in what the client sends until the socket closes."""
         async for message in self._ws:
@@ -100,6 +105,7 @@ class FakeOpenRouter:
     def __init__(self) -> None:
         self.upgrade_status: int | None = None
         self.upgrade_hang = False
+        self.deaf = False
         self.key_status = 200
         self.key_hang = False
         self.sockets: list[FakeSocket] = []
@@ -175,6 +181,13 @@ class FakeOpenRouter:
         async with self._opened:
             self.sockets.append(socket)
             self._opened.notify_all()
+        if self.deaf:
+            try:
+                # Cancelled when the client cuts the connection.
+                await self._stopping.wait()
+            finally:
+                socket.cut()
+            return ws
         await socket.read()
         return ws
 

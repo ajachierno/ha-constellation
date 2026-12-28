@@ -66,7 +66,15 @@ class HouseTools:
 
     async def async_call(self, name: str, arguments: str) -> str:
         """Run a tool for the model. Returns its output, or an error, as JSON."""
-        return json_dumps(await self._async_call(name, arguments))
+        try:
+            return json_dumps(await self._async_call(name, arguments))
+        except (HomeAssistantError, probatio.Invalid) as err:
+            error = str(err) or type(err).__name__
+        except Exception as err:
+            # Its text could quote the arguments, so only the type is logged.
+            _LOGGER.error("The tool %s failed: %s", name, type(err).__name__)
+            error = "The tool failed."
+        return json_dumps({"error": error})
 
     async def _async_call(self, name: str, arguments: str) -> Any:
         tools = self._api.tools if self._api else []
@@ -84,14 +92,7 @@ class HouseTools:
             refusal = await refusal_for(self._hass, self._context, tool, args)
             if refusal is not None:
                 return {"error": refusal}
-        try:
-            result = await self._api.async_call_tool(llm.ToolInput(name, args))
-        except (HomeAssistantError, probatio.Invalid) as err:
-            return {"error": str(err) or type(err).__name__}
-        except Exception as err:
-            # Its text could quote the arguments, so only the type is logged.
-            _LOGGER.error("The tool %s failed: %s", name, type(err).__name__)
-            return {"error": "The tool failed."}
+        result = await self._api.async_call_tool(llm.ToolInput(name, args))
         return result.data
 
 

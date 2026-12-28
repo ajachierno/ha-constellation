@@ -596,7 +596,14 @@ async def test_failing_tools_answer_with_an_error(start_call, add_tools, caplog)
     async def unknown():
         raise RuntimeError("secret detail")
 
-    add_tools(StubTool("test__known", known), StubTool("test__unknown", unknown))
+    async def unsendable():
+        return {"answer": object()}
+
+    add_tools(
+        StubTool("test__known", known),
+        StubTool("test__unknown", unknown),
+        StubTool("test__unsendable", unsendable),
+    )
     _, card, socket = await start_call()
     await socket.push(tool_call("test__known", {}, "a"))
     assert await tool_output(socket, "a") == {"error": "The kettle is offline"}
@@ -606,6 +613,8 @@ async def test_failing_tools_answer_with_an_error(start_call, add_tools, caplog)
     assert output.keys() == {"error"}
     assert "secret detail" not in output["error"] + caplog.text
     assert "RuntimeError" in caplog.text
+    await socket.push(tool_call("test__unsendable", {}, "c"))
+    assert (await tool_output(socket, "c")).keys() == {"error"}
     await socket.push(DONE)
     assert await socket.next_event() == {"type": "response.create"}
     assert not card.reasons
@@ -771,6 +780,20 @@ async def test_error_in_the_relay(hass, clock, start_call, monkeypatch, caplog):
     assert socket.client_closed
     assert "RuntimeError" in caplog.text
     assert "secret detail" not in caplog.text
+
+
+async def test_openrouter_does_not_answer_the_close(
+    hass, make_call, fake_openrouter, monkeypatch
+):
+    monkeypatch.setattr(session, "CLOSE_S", 0.05)
+    fake_openrouter.deaf = True
+    call, card = await make_call()
+    await call.start()
+    socket = await fake_openrouter.wait_connected()
+    # Ends the call from within, which says goodbye properly.
+    await socket.push({"type": "error", "error": {"code": "insufficient_quota"}})
+    await assert_over(hass, call, card, socket, "no_balance", seconds=0)
+    assert call._task.done()
 
 
 @pytest.mark.parametrize("error", [ConnectionResetError, RuntimeError])
