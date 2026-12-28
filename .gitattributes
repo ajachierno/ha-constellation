@@ -1,0 +1,2 @@
+# The built card must be the same bytes on every machine.
+custom_components/constellation/frontend/constellation-card.js text eol=lf

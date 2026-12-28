@@ -1,0 +1,16 @@
+{
+  "name": "constellation-card",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Dashboard card for the Constellation integration",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
