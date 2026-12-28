@@ -79,8 +79,9 @@ PROTECTED_TRANSLATION_KEYS: dict[tuple[str, str], set[str | None]] = {
     ("abode", "switch"): {"automation"},
     # May open a gate, the integration doesn't say what it moves.
     ("blebox", "button"): {"open", "second_output"},
-    # Sets off a smoke detector as a burglar alarm.
-    ("bosch_shc", "switch"): {"intrusion_alarm"},
+    # Sets off a smoke detector as a burglar alarm, or takes a door or window
+    # contact out of the alarm.
+    ("bosch_shc", "switch"): {"bypass", "intrusion_alarm"},
     # The relays have no key, the other buttons do.
     ("doorbird", "button"): {None},
     # Moves a gate or garage door. The plain impulse has no key.

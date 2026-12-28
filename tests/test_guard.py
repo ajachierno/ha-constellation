@@ -348,6 +348,7 @@ LOOKS_ORDINARY = [
     ("unifiprotect", "select", "nvr_arm_profile", "a_nvr_arm_profile"),
     ("abode", "switch", "automation", "a"),
     ("bosch_shc", "switch", "intrusion_alarm", "a"),
+    ("bosch_shc", "switch", "bypass", "a_bypass"),
     ("elkm1", "switch", None, "elkm1_output_1"),
     ("elmax", "switch", None, "a"),
     ("envisalink", "switch", None, "a"),
