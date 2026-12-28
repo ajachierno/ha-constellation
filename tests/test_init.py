@@ -8,7 +8,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.constellation import ConstellationData, start_reauth
 from custom_components.constellation.const import DOMAIN
 
-pytestmark = pytest.mark.usefixtures("integration")
+pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
 
 async def _loaded_entry(hass: HomeAssistant) -> MockConfigEntry:
@@ -22,7 +22,9 @@ async def _loaded_entry(hass: HomeAssistant) -> MockConfigEntry:
 async def test_setup_and_unload(hass: HomeAssistant):
     entry = await _loaded_entry(hass)
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.runtime_data == ConstellationData(calls=set(), usage=None)
+    assert isinstance(entry.runtime_data, ConstellationData)
+    assert entry.runtime_data.calls == set()
+    assert entry.runtime_data.usage.seconds_today() == 0
 
     assert await hass.config_entries.async_unload(entry.entry_id)
 

@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+
+from .usage import Usage
+
+if TYPE_CHECKING:
+    from .session import Call
 
 
 @dataclass
 class ConstellationData:
     """What a loaded entry keeps in memory."""
 
-    # Any until the call and usage modules exist: set[Call] and Usage.
-    calls: set[Any] = field(default_factory=set)
-    usage: Any = None
+    usage: Usage
+    calls: set[Call] = field(default_factory=set)
 
 
 type ConstellationConfigEntry = ConfigEntry[ConstellationData]
@@ -25,7 +29,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConstellationConfigEntry
 ) -> bool:
     """Set up Constellation from a config entry."""
-    entry.runtime_data = ConstellationData()
+    usage = Usage(hass)
+    await usage.async_load()
+    entry.runtime_data = ConstellationData(usage)
     return True
 
 

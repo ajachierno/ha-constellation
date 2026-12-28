@@ -118,7 +118,8 @@ class FakeOpenRouter:
         self._server = TestServer(app, host="127.0.0.1")
 
     async def start(self) -> None:
-        await self._server.start_server()
+        # No access log: it fails while the tests hold the clock.
+        await self._server.start_server(access_log=None)
         self.realtime_url = str(self._server.make_url("/realtime").with_scheme("ws"))
         self.key_check_url = str(self._server.make_url("/key"))
 
