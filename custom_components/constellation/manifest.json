@@ -1,0 +1,21 @@
+{
+  "domain": "constellation",
+  "name": "Constellation",
+  "codeowners": [
+    "@ajachierno"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "websocket_api",
+    "lovelace",
+    "conversation"
+  ],
+  "documentation": "https://github.com/ajachierno/ha-constellation",
+  "integration_type": "service",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/ajachierno/ha-constellation/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
