@@ -14,6 +14,6 @@ export const warning: Shape = {
     { arc: [0.5, 0.23, 0.022, 0, 360], width: 0.045, weight: 2.4 },
   ],
   motion: { kind: 'flash', seconds: 1.4, low: 0.25 },
-  // The sphere's own amber for an error.
+  // The amber the sphere has while a call connects.
   tint: [255, 170, 60],
 };

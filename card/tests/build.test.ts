@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-ignore The bundler is plain JavaScript and ships no types.
 import { bundle } from '../bundle.mjs';
 
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('the build', () => {
   it('gives the same file every time, with Unix line endings and no source map', async () => {
@@ -21,7 +24,13 @@ describe('the build', () => {
 
   it('carries the microphone worklet as a Blob URL that posts 100 ms chunks', async () => {
     const code: string = await bundle();
+    // As much of a page as the card needs to register itself.
+    const define = vi.fn();
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('customElements', { get: () => undefined, define });
+    vi.stubGlobal('window', {});
     const card = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`);
+    expect(define).toHaveBeenCalledExactlyOnceWith('constellation-card', expect.any(Function));
     const blobs: Blob[] = [];
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => (blobs.push(blob as Blob), 'blob:worklet'));
 

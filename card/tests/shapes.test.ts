@@ -166,11 +166,11 @@ describe('the library', () => {
     }
   });
 
-  it('tints only the warning and the lightning, which are the urgent ones, in the amber of an error', () => {
+  it('tints only the warning and the lightning, which are the urgent ones, in the amber the sphere has while it connects', () => {
     const tinted = SHAPES.filter((s) => s.tint);
     expect(tinted.map((s) => s.id)).toEqual(['warning', 'lightning']);
     expect(SHAPES.filter((s) => s.urgent)).toEqual(tinted);
-    for (const { tint } of tinted) expect(tint).toEqual(lookColour('error', [0, 0, 0]));
+    for (const { tint } of tinted) expect(tint).toEqual(lookColour('connecting', [0, 0, 0]));
   });
 
   describe.each(SHAPES.map((s) => [s.id, s] as const))('%s', (_id, s) => {

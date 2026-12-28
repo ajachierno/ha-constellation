@@ -33,6 +33,7 @@ export type Meters = { voice: () => number; mic: () => number };
 export type Look = CallPhase | 'idle' | 'error';
 
 const AMBER: RGB = [255, 170, 60];
+const RED: RGB = [255, 70, 60];
 /** What an idle sphere's colour leans towards, and how far it goes. */
 const IDLE_GREY = 150;
 const IDLE_SHARE = 0.6;
@@ -43,8 +44,9 @@ const HEARING_SHARE = 0.4;
 export function lookColour(look: Look, accent: RGB): RGB {
   switch (look) {
     case 'connecting':
-    case 'error':
       return AMBER;
+    case 'error':
+      return RED;
     case 'ready':
       return [95, 235, 120];
     case 'hearing':

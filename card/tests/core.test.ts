@@ -70,7 +70,10 @@ describe('look colours', () => {
   it('keeps its own colours for what the user has to act on, whatever the accent', () => {
     for (const accent of [ACCENT, [255, 0, 0], [20, 200, 20]] as RGB[]) {
       expect(lookColour('connecting', accent)).toEqual([255, 170, 60]);
-      expect(lookColour('error', accent)).toEqual([255, 170, 60]);
+      const error = lookColour('error', accent);
+      expect(error).toEqual(lookColour('error', ACCENT));
+      expect(error[0]).toBeGreaterThan(200);
+      expect(Math.max(error[1], error[2])).toBeLessThan(error[0] / 2);
       expect(lookColour('ready', accent)).toEqual([95, 235, 120]);
     }
   });

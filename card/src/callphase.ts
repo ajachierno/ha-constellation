@@ -2,14 +2,7 @@
 
 export type CallPhase = 'connecting' | 'ready' | 'hearing' | 'thinking' | 'speaking' | 'working';
 
-export const PHASE_LABELS: Record<CallPhase, string> = {
-  connecting: 'Connecting',
-  ready: 'Connected, start talking',
-  hearing: 'Listening',
-  thinking: 'Thinking',
-  speaking: 'Speaking',
-  working: 'Working',
-};
+export { PHASE_LABELS } from './strings';
 
 /** How long "Connected, start talking" stays when a call goes live, whatever else happens. */
 export const READY_HOLD_MS = 1500;

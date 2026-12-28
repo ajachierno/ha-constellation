@@ -1,0 +1,499 @@
+// @vitest-environment happy-dom
+/** The card in a page, with a pretend Home Assistant, pretend audio and a sphere that notes what it is told. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PHASE_LABELS } from '../src/callphase';
+import type { Look, RGB } from '../src/core';
+import { FakeAudioContext, makeHass, settle, speech, stubAudio, type FakeHass, type Microphone } from './fakes';
+
+vi.mock('../src/mic-url', () => ({ micWorkletUrl: () => 'blob:worklet' }));
+
+type Told = {
+  canvas: HTMLCanvasElement;
+  options: { accent: RGB; reducedMotion: boolean; shapes: boolean };
+  looks: Look[];
+  shapes: (string | null)[];
+  sizes: [number, number][];
+  accents: RGB[];
+  disposed: number;
+};
+let orbs: Told[] = [];
+let realOrb = false;
+vi.mock('../src/core', async (load) => {
+  const core = await load<typeof import('../src/core')>();
+  const createOrb: typeof core.createOrb = (canvas, options) => {
+    if (realOrb) return core.createOrb(canvas, options);
+    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], disposed: 0 };
+    orbs.push(told);
+    return {
+      setLook: (look) => void told.looks.push(look),
+      setMeters: () => {},
+      showShape: (id) => void told.shapes.push(id),
+      setAccent: (accent) => void told.accents.push(accent),
+      resize: (width, height) => void told.sizes.push([width, height]),
+      dispose: () => void (told.disposed += 1),
+    };
+  };
+  return { ...core, createOrb };
+});
+await import('../src/index');
+const { ConstellationCard, ERROR_LOOK_MS } = await import('../src/card');
+const { MESSAGES } = await import('../src/strings');
+
+type Card = InstanceType<typeof ConstellationCard>;
+type Observed = { callback: (entries: unknown[]) => void; off: boolean };
+let hass: FakeHass;
+let mic: Microphone;
+let watching: Record<'size' | 'view', Observed[]>;
+let hidden = false;
+let reduced = false;
+
+const orb = () => orbs.at(-1)!;
+const look = () => orb().looks.at(-1);
+const find = <T extends HTMLElement>(card: Card, what: string) => card.shadowRoot!.querySelector<T>(what)!;
+const button = (card: Card) => find<HTMLButtonElement>(card, 'button');
+const line = (card: Card) => find(card, '[aria-live]').textContent;
+const link = (card: Card) => {
+  const a = find<HTMLAnchorElement>(card, 'a');
+  return a.hidden ? null : a.getAttribute('href');
+};
+async function make(config: Record<string, unknown> = {}, preview = false): Promise<Card> {
+  const card = document.createElement('constellation-card') as Card;
+  card.setConfig({ type: 'custom:constellation-card', ...config });
+  card.preview = preview;
+  card.hass = hass;
+  document.body.append(card);
+  await settle();
+  return card;
+}
+async function tap(card: Card): Promise<void> {
+  button(card).click();
+  await settle();
+}
+async function calling(config: Record<string, unknown> = {}): Promise<Card> {
+  const card = await make(config);
+  await tap(card);
+  hass.connection.state('connecting');
+  hass.connection.state('ready');
+  await vi.advanceTimersByTimeAsync(2000);
+  return card;
+}
+function show(value: boolean): void {
+  hidden = !value;
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  mic = stubAudio();
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  hidden = reduced = realOrb = false;
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+  watching = { size: [], view: [] };
+  const observer = (list: Observed[]) =>
+    class {
+      mine: Observed;
+      constructor(callback: Observed['callback']) {
+        list.push((this.mine = { callback, off: false }));
+      }
+      observe(): void {}
+      disconnect(): void {
+        this.mine.off = true;
+      }
+    };
+  vi.stubGlobal('ResizeObserver', observer(watching.size));
+  vi.stubGlobal('IntersectionObserver', observer(watching.view));
+  orbs = [];
+  hass = makeHass();
+});
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('before a call', () => {
+  it('asks once whether it can call, then waits for a tap', async () => {
+    const card = await make();
+    card.hass = { ...hass };
+    card.hass = { ...hass };
+    await settle();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info' });
+    expect(line(card)).toBe('Tap to talk');
+    expect(button(card).disabled).toBe(false);
+    expect(button(card).type).toBe('button');
+    expect(button(card).getAttribute('aria-label')).toBe('Start a call');
+    expect(link(card)).toBeNull();
+    expect(look()).toBe('idle');
+    expect(mic.getUserMedia).not.toHaveBeenCalled();
+    expect(FakeAudioContext.made).toEqual([]);
+  });
+
+  it.each([
+    ['answers that it is not', { configured: false, can_start: false, version: '0.1.0' }],
+    ['does not know the command', { code: 'unknown_command', message: 'Unknown command.' }],
+  ])('says that Constellation is not set up when Home Assistant %s', async (_, info) => {
+    hass = makeHass(info);
+    const card = await make();
+    expect(line(card)).toBe('Constellation is not set up');
+    expect(link(card)).toBe('/config/integrations/dashboard');
+    expect(button(card).disabled).toBe(true);
+    const pushed = vi.spyOn(history, 'pushState').mockImplementation(() => {});
+    const moved = vi.fn();
+    window.addEventListener('location-changed', moved, { once: true });
+    find(card, 'a').click();
+    expect(pushed.mock.calls[0]![2]).toBe('/config/integrations/dashboard');
+    expect(moved).toHaveBeenCalledOnce();
+  });
+
+  it('looks again once it is back on the page, and is ready if it has been set up', async () => {
+    hass = makeHass({ configured: false, can_start: false, version: '0.1.0' });
+    const card = await make();
+    card.remove();
+    hass.callWS.mockResolvedValue({ configured: true, can_start: true, version: '0.1.0' });
+    document.body.append(card);
+    await settle();
+    expect(line(card)).toBe('Tap to talk');
+  });
+
+  it('says when calls are for administrators only', async () => {
+    hass = makeHass({ configured: true, can_start: false, version: '0.1.0' });
+    const card = await make();
+    expect(line(card)).toBe('Calls are limited to administrators');
+    expect(button(card).disabled).toBe(true);
+  });
+
+  it('says when the page is not secure, before it asks for the microphone', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    const card = await make();
+    expect(line(card)).toBe('The microphone needs a secure (https) connection');
+    expect(link(card)).toBe('https://github.com/ajachierno/ha-constellation#microphone');
+    await tap(card);
+    expect(mic.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('says when the browser has no microphone', async () => {
+    vi.stubGlobal('navigator', {});
+    const card = await make();
+    expect(line(card)).toBe('This browser has no microphone access');
+    expect(link(card)).toBe('https://github.com/ajachierno/ha-constellation#microphone');
+  });
+
+  it('idles in the card picker, where taps do nothing', async () => {
+    hass = makeHass({ code: 'unknown_command' });
+    const card = await make({}, true);
+    await tap(card);
+    expect(line(card)).toBe('Tap to talk');
+    expect(look()).toBe('idle');
+    expect(hass.callWS).not.toHaveBeenCalled();
+    expect(mic.getUserMedia).not.toHaveBeenCalled();
+    // Out of the editor it is a card like any other.
+    card.preview = false;
+    await settle();
+    expect(line(card)).toBe('Constellation is not set up');
+  });
+});
+
+describe('a call', () => {
+  it('starts with a tap, shows each phase, and ends with the next tap', async () => {
+    const card = await calling();
+    expect(line(card)).toBe(PHASE_LABELS.ready);
+    expect(look()).toBe('ready');
+    expect(button(card).getAttribute('aria-label')).toBe('End the call');
+    hass.connection.state('hearing');
+    expect(line(card)).toBe(PHASE_LABELS.hearing);
+    await tap(card);
+    expect(line(card)).toBe('Tap to talk');
+    expect(look()).toBe('idle');
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+    expect(mic.tracks[0]!.stopped).toBe(true);
+  });
+
+  it('can be called off while the browser asks about the microphone', async () => {
+    const question = mic.ask();
+    const card = await make();
+    await tap(card);
+    expect(line(card)).toBe(PHASE_LABELS.connecting);
+    await tap(card);
+    expect(line(card)).toBe('Tap to talk');
+    question.answer();
+    await settle();
+    expect(hass.connection.subscribed).toEqual([]);
+    expect(mic.tracks[0]!.stopped).toBe(true);
+  });
+
+  it('says when the microphone was refused', async () => {
+    mic.refuse('NotAllowedError');
+    const card = await make();
+    await tap(card);
+    expect(line(card)).toBe('Microphone access was refused');
+    expect(look()).toBe('error');
+    expect(button(card).disabled).toBe(false);
+  });
+
+  it.each([
+    ...['max_length', 'silence', 'daily_limit', 'key_rejected', 'no_realtime_access', 'no_balance'],
+    ...['unreachable', 'upstream_closed', 'stopped', 'replaced', 'no_audio'],
+  ])('ends with a sentence for %s', async (reason) => {
+    const card = await calling();
+    hass.connection.event({ type: 'ended', reason });
+    await settle();
+    const text = line(card)!;
+    expect(text).toBe(MESSAGES[reason]!.text);
+    expect(text).toMatch(/^[A-Z].*\.$/);
+    expect(text).not.toContain('_');
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+  });
+
+  it('has a sentence of its own for each reason, and a general one for any other', async () => {
+    const texts = Object.values(MESSAGES).map(({ text }) => text);
+    expect(new Set(texts).size).toBe(texts.length);
+    const card = await calling();
+    hass.connection.event({ type: 'ended', reason: 'constructor' });
+    expect(line(card)).toBe(MESSAGES.failed!.text);
+  });
+
+  it.each(['not_configured', 'not_allowed', 'too_many_requests'])('says why a start was refused with %s', async (code) => {
+    const card = await make();
+    hass.connection.refusal = { code, message: 'x' };
+    await tap(card);
+    expect(line(card)).toBe(MESSAGES[code]!.text);
+    // The first two do not change by trying again.
+    expect(button(card).disabled).toBe(code !== 'too_many_requests');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hass.connection.subscribed).toHaveLength(1);
+  });
+
+  it('looks like an error for a few seconds, or until the next tap, and keeps the sentence', async () => {
+    const card = await calling();
+    hass.connection.event({ type: 'ended', reason: 'unreachable' });
+    expect(look()).toBe('error');
+    await vi.advanceTimersByTimeAsync(ERROR_LOOK_MS);
+    expect(look()).toBe('idle');
+    expect(line(card)).toBe(MESSAGES.unreachable!.text);
+
+    await tap(card);
+    hass.connection.event({ type: 'ended', reason: 'unreachable' });
+    await tap(card);
+    expect(look()).toBe('connecting');
+    // The timer of the last error is off.
+    await vi.advanceTimersByTimeAsync(ERROR_LOOK_MS);
+    expect(look()).toBe('connecting');
+  });
+
+  it('goes quietly back to idle when it ran into a limit, but not if it never got going', async () => {
+    const card = await calling();
+    hass.connection.event({ type: 'ended', reason: 'daily_limit' });
+    expect(look()).toBe('idle');
+    await tap(card);
+    hass.connection.event({ type: 'ended', reason: 'daily_limit' });
+    expect(look()).toBe('error');
+  });
+
+  it('shows how it ended, not an old phase, when the page is seen again', async () => {
+    const card = await calling();
+    show(false);
+    hass.connection.event({ type: 'ended', reason: 'silence' });
+    show(true);
+    await settle();
+    expect(line(card)).toBe(MESSAGES.silence!.text);
+    expect(button(card).getAttribute('aria-label')).toBe('Start a call');
+  });
+
+  it('is hung up when the card is taken off the page, and the sphere goes with it', async () => {
+    const card = await calling();
+    card.remove();
+    await settle();
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+    expect(mic.tracks[0]!.stopped).toBe(true);
+    for (const context of FakeAudioContext.made) expect(context.close).toHaveBeenCalled();
+    expect(orb().disposed).toBe(1);
+    expect(orb().canvas.isConnected).toBe(false);
+    expect([...watching.size, ...watching.view].every(({ off }) => off)).toBe(true);
+
+    document.body.append(card);
+    expect(orbs).toHaveLength(2);
+    expect(orbs[1]!.canvas).not.toBe(orbs[0]!.canvas);
+    expect(line(card)).toBe('Tap to talk');
+  });
+
+  it('is hung up when the dashboard goes into its editor', async () => {
+    const card = await calling();
+    card.preview = true;
+    await settle();
+    expect(hass.connection.released).toEqual([hass.connection.callId]);
+    expect(line(card)).toBe('Tap to talk');
+  });
+});
+
+describe('the sphere', () => {
+  const lights = async (config = {}) => {
+    const card = await calling(config);
+    hass.connection.event({ type: 'words', text: 'The lights are ready. ' });
+    hass.connection.event({ type: 'audio', data: speech(3) });
+    hass.connection.event({ type: 'reply_end' });
+    await vi.advanceTimersByTimeAsync(3500);
+    return card;
+  };
+
+  it('forms the shapes of a reply, unless they are switched off', async () => {
+    await lights();
+    expect(orb().shapes).toEqual(['bulb']);
+    document.body.replaceChildren();
+    hass = makeHass();
+    await lights({ shapes: false });
+    expect(orb().options.shapes).toBe(false);
+    expect(orb().shapes.filter(Boolean)).toEqual([]);
+  });
+
+  it('follows the size of the card, and rests while it is scrolled out of view', async () => {
+    await make();
+    const resize = (width: number, height: number) => watching.size[0]!.callback([{ contentRect: { width, height } }]);
+    const see = (isIntersecting: boolean) => watching.view[0]!.callback([{ isIntersecting }]);
+    resize(300, 200);
+    expect(orb().sizes.at(-1)).toEqual([300, 200]);
+    see(false);
+    expect(orb().sizes.at(-1)).toEqual([0, 0]);
+    resize(320, 200);
+    expect(orb().sizes.at(-1)).toEqual([0, 0]);
+    see(true);
+    expect(orb().sizes.at(-1)).toEqual([320, 200]);
+  });
+
+  it('takes its colour from the theme, or from the card’s own setting', async () => {
+    document.body.style.setProperty('--primary-color', 'rgb(10, 20, 30)');
+    const card = await make();
+    expect(orb().options.accent).toEqual([10, 20, 30]);
+    card.setConfig({ type: 'custom:constellation-card', accent: [1, 2, 3] });
+    expect(orb().accents.at(-1)).toEqual([1, 2, 3]);
+    card.setConfig({ type: 'custom:constellation-card', accent: 'rgb(4, 5, 6)' });
+    expect(orb().accents.at(-1)).toEqual([4, 5, 6]);
+    // One canvas has done for all of it.
+    expect(orbs).toHaveLength(1);
+    document.body.removeAttribute('style');
+  });
+
+  it('keeps still when the system asks for less motion', async () => {
+    reduced = true;
+    await make();
+    expect(orb().options.reducedMotion).toBe(true);
+  });
+
+  it('is not needed for a call: without WebGL the card is a button with a line of text', async () => {
+    realOrb = true;
+    const noise = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const card = await calling();
+    expect(noise).toHaveBeenCalled();
+    expect(line(card)).toBe(PHASE_LABELS.ready);
+    await tap(card);
+    expect(line(card)).toBe('Tap to talk');
+  });
+});
+
+describe('sounds', () => {
+  it('are made at the volume of the card', async () => {
+    await calling({ sounds: 'high' });
+    // The call's own, and one for the sounds.
+    expect(FakeAudioContext.made).toHaveLength(2);
+  });
+
+  it('are low without a setting, and heard for a shape and for both ends of a call', async () => {
+    const card = await calling();
+    const sounds = FakeAudioContext.made.find(({ nodes }) => !nodes.some(({ kind }) => kind === 'microphone'))!;
+    const buses = sounds.nodes.filter(({ kind }) => kind === 'gain').slice(0, 2).map(({ gain }) => gain.value);
+    expect(buses[1]).toBeCloseTo(10 ** (-20 / 20));
+    const tones = () => sounds.nodes.filter(({ kind }) => kind === 'tone').length;
+    expect(tones()).toBe(2);
+    // The word comes up twice, and the shape forms once.
+    hass.connection.event({ type: 'words', text: 'The lights are on. All of the lights. ' });
+    hass.connection.event({ type: 'audio', data: speech(3) });
+    hass.connection.event({ type: 'reply_end' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(tones()).toBe(4);
+    await tap(card);
+    expect(tones()).toBe(6);
+  });
+
+  it('use no audio at all when they are off', async () => {
+    const card = await calling({ sounds: 'off' });
+    hass.connection.event({ type: 'words', text: 'The lights are ready. ' });
+    hass.connection.event({ type: 'audio', data: speech(3) });
+    await vi.advanceTimersByTimeAsync(3000);
+    await tap(card);
+    expect(FakeAudioContext.made).toHaveLength(1);
+    expect(FakeAudioContext.made[0]!.nodes.some(({ kind }) => kind === 'tone')).toBe(false);
+  });
+});
+
+describe('the settings', () => {
+  it('refuses a size or a volume there is not', () => {
+    const card = document.createElement('constellation-card') as Card;
+    const set = (config: Record<string, unknown>) => () => card.setConfig({ type: 'custom:constellation-card', ...config });
+    expect(set({ size: 'huge' })).toThrow(/size/);
+    expect(set({ sounds: 'loud' })).toThrow(/sounds/);
+    expect(set({ size: 'large', sounds: 'high', accent: 'no colour' })).not.toThrow();
+  });
+
+  it('shows the title as text, and only if there is one', async () => {
+    const card = await make({ title: '<b>Home</b>' });
+    expect(find(card, 'h2').textContent).toBe('<b>Home</b>');
+    card.setConfig({ type: 'custom:constellation-card' });
+    expect(find(card, 'h2').hidden).toBe(true);
+  });
+
+  it('tells the dashboard how much room it wants', async () => {
+    const card = await make();
+    expect(card.getGridOptions()).toEqual({ columns: 6, rows: 4, min_columns: 3, min_rows: 3 });
+    const medium = card.getCardSize();
+    card.setConfig({ type: 'custom:constellation-card', size: 'large' });
+    expect(card.getCardSize()).toBeGreaterThan(medium);
+  });
+
+  it('offers exactly the five options in the visual editor, each with a label and its default', () => {
+    expect(ConstellationCard.getStubConfig()).toEqual({});
+    const { schema, computeLabel, assertConfig } = ConstellationCard.getConfigForm();
+    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds']);
+    for (const field of schema) expect(computeLabel(field)).toMatch(/^[A-Z]/);
+    const defaults = Object.fromEntries(schema.map((field) => [field.name, 'default' in field ? field.default : undefined]));
+    expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low' });
+    // The colour field only knows the three numbers, so a name is left to the code editor.
+    expect(() => assertConfig({ type: 'custom:constellation-card', accent: 'teal' })).toThrow();
+    expect(() => assertConfig({ type: 'custom:constellation-card', accent: [1, 2, 3] })).not.toThrow();
+  });
+
+  it('is in the card picker once, even if it is loaded twice', async () => {
+    vi.resetModules();
+    await import('../src/index');
+    expect(window.customCards).toEqual([
+      {
+        type: 'constellation-card',
+        name: 'Constellation',
+        description: 'Talk to your home',
+        preview: true,
+        documentationURL: 'https://github.com/ajachierno/ha-constellation#readme',
+      },
+    ]);
+  });
+});
+
+describe('when something goes wrong in the card', () => {
+  it('says so instead of throwing', async () => {
+    const noise = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('ResizeObserver', class {
+      constructor() {
+        throw new Error('no');
+      }
+    });
+    const card = await make();
+    expect(line(card)).toBe(MESSAGES.broken!.text);
+    expect(noise).toHaveBeenCalled();
+    expect(() => card.remove()).not.toThrow();
+  });
+
+  it('does not throw without the settings or Home Assistant', () => {
+    const card = document.createElement('constellation-card') as Card;
+    expect(() => document.body.append(card)).not.toThrow();
+    expect(() => card.remove()).not.toThrow();
+  });
+});
