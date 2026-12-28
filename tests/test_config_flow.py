@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,13 @@ async def _start(hass: HomeAssistant):
 
 
 async def _submit_key(hass: HomeAssistant, flow_id: str, key: str):
-    return await hass.config_entries.flow.async_configure(flow_id, {"api_key": key})
+    """Send a key. At setup, also tick the box that says what leaves the network."""
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    (flow,) = [flow for flow in flows if flow["flow_id"] == flow_id]
+    data = {"api_key": key}
+    if flow["context"]["source"] == SOURCE_USER:
+        data["understood"] = True
+    return await hass.config_entries.flow.async_configure(flow_id, data)
 
 
 def _entry(hass: HomeAssistant, **options) -> MockConfigEntry:
@@ -303,21 +310,95 @@ def test_english_translation_is_a_copy_of_the_strings():
     assert (folder / "translations" / "en.json").read_bytes() == strings
 
 
-def test_setup_says_what_is_sent_and_where():
+def test_setup_says_everything_that_leaves_the_network():
     """A stranger reads this before giving a key, so it has to name everything."""
     strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
     text = strings["config"]["step"]["user"]["description"]
     for said in (
-        "What is sent, and where",
-        "OpenRouter",
+        "Everything that leaves your network",
+        "one company, OpenRouter",
         "OpenAI",
+        "Nothing is sent anywhere else",
+        "nothing is sent to the developer",
+        "Your OpenRouter key",
+        "name of the model",
         "microphone",
-        "names, areas and states",
+        "in the background",
+        "personality text",
+        "names, other names and areas",
         "exposed to Assist",
-        "history of your home is not sent unless you turn that on",
-        "Nothing is sent to the developer",
+        "names and descriptions of your exposed scripts",
+        "result of everything the voice does or looks up",
+        "time zone",
+        "With history on",
+        "names of the automations, scripts and people",
+        "address of its page on GitHub",
+        "public IP address",
+        "never sent",
+        "Home Assistant Cloud",
     ):
-        assert said in text
+        assert said in text, said
+    assert "understand" in strings["config"]["step"]["user"]["data"]["understood"]
+    assert strings["config"]["error"]["must_confirm"]
+
+
+@pytest.mark.parametrize("answer", [{"understood": False}, {}])
+async def test_setup_without_the_tick_asks_for_it_and_sends_nothing(
+    hass: HomeAssistant, fake_openrouter, answer
+):
+    result = await _start(hass)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"api_key": KEY} | answer
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"understood": "must_confirm"}
+    assert not hass.config_entries.async_entries(DOMAIN)
+    # Not even the key check: that is the first thing to leave the network.
+    assert fake_openrouter.key_headers is None
+
+
+async def test_the_tick_is_not_kept(hass: HomeAssistant, fake_openrouter):
+    result = await _start(hass)
+
+    result = await _submit_key(hass, result["flow_id"], KEY)
+
+    assert result["data"] == {"api_key": KEY}
+    assert "understood" not in result["options"]
+
+
+def test_openrouter_is_the_only_place_the_code_can_reach():
+    """The setup screen says so, so the source has to agree."""
+    hosts = set()
+    files = [*COMPONENT.glob("*.py"), COMPONENT / "frontend" / "constellation-card.js"]
+    for file in files:
+        text = file.read_text(encoding="utf-8")
+        hosts |= set(re.findall(r"(?:https?|wss?)://([A-Za-z0-9.-]+)", text))
+    assert len(files) > 10
+    # w3.org is the name of a kind of page element and github.com a link for
+    # people to follow. Neither is fetched.
+    assert hosts == {"openrouter.ai", "github.com", "www.w3.org"}
+    python = "".join(f.read_text(encoding="utf-8") for f in COMPONENT.glob("*.py"))
+    assert set(re.findall(r"(?:https?|wss?)://openrouter\.ai[\w/.-]*", python)) == {
+        "wss://openrouter.ai/api/alpha/realtime",
+        "https://openrouter.ai/api/v1/key",
+    }
+    # The card only talks to Home Assistant, over the connection the dashboard
+    # already has. It has no way of its own to send anything.
+    card = (COMPONENT / "frontend" / "constellation-card.js").read_text("utf-8")
+    for way_out in (
+        "fetch(",
+        "XMLHttpRequest",
+        "new WebSocket",
+        "sendBeacon",
+        "EventSource",
+        "importScripts",
+        "new Image",
+        "new Worker",
+        'createElement("script")',
+    ):
+        assert way_out not in card, way_out
 
 
 def test_history_option_explains_its_privacy_cost_on_screen():

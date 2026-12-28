@@ -58,6 +58,14 @@ _KEY_SCHEMA = vol.Schema(
     }
 )
 
+# Not kept: it only stands for having read what leaves the network.
+CONF_UNDERSTOOD = "understood"
+
+# Setup also asks for a tick under the list of what is sent, and where.
+_SETUP_SCHEMA = _KEY_SCHEMA.extend(
+    {vol.Required(CONF_UNDERSTOOD, default=False): BooleanSelector()}
+)
+
 # What the form says for each code of RealtimeError. Any other is a problem on
 # the way to OpenRouter.
 _FORM_ERRORS = {"key_rejected": "invalid_auth", "busy": "busy"}
@@ -97,7 +105,10 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             key = user_input[CONF_API_KEY].strip()
-            if error := await _key_error(self.hass, key):
+            if not user_input[CONF_UNDERSTOOD]:
+                # Before the key check, which is the first thing to be sent.
+                errors[CONF_UNDERSTOOD] = "must_confirm"
+            elif error := await _key_error(self.hass, key):
                 errors["base"] = error
             else:
                 return self.async_create_entry(
@@ -106,7 +117,7 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
                     options=dict(DEFAULT_OPTIONS),
                 )
         return self.async_show_form(
-            step_id="user", data_schema=_KEY_SCHEMA, errors=errors
+            step_id="user", data_schema=_SETUP_SCHEMA, errors=errors
         )
 
     async def async_step_reauth(

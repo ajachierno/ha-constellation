@@ -36,7 +36,7 @@ Once Constellation is accepted into the default catalog, you can skip steps 2 an
 2. In Home Assistant, go to Settings, then Devices & services, and add the integration "Constellation".
 3. Paste the key.
 
-The key is stored in Home Assistant and is not sent to the dashboard. Setup checks that OpenRouter accepts the key. It does not check for credit or realtime access, so a problem with those shows up on the first call.
+The setup screen lists everything that leaves your network, and you have to tick "I understand what is sent outside my network" before it goes on. The key is stored in Home Assistant and is not sent to the dashboard. Setup checks that OpenRouter accepts the key. It does not check for credit or realtime access, so a problem with those shows up on the first call.
 
 To replace the key, open the integration under Settings, then Devices & services, and choose "Reconfigure" from its three-dot menu. Your other settings stay as they are.
 
@@ -185,19 +185,31 @@ This is off by default because history says more about a household than the curr
 
 ## Privacy
 
-The setup screen shows a summary of this section before you enter your key.
+The setup screen shows the list below, and setup does not go on until you tick "I understand what is sent outside my network". Until then, nothing is sent, not even the key check.
 
-Audio goes from your browser to Home Assistant, from there to OpenRouter, and on to the model provider. Replies come back the same way. If you reach Home Assistant through a relay such as Home Assistant Cloud, the audio passes through it too.
+Constellation contacts one company, OpenRouter. OpenRouter passes what a call holds on to the company that runs the model, which is OpenAI for the models offered here. Nothing is sent anywhere else, and nothing is sent to the developer of Constellation. The card sends nothing outside your network by itself. It only talks to your Home Assistant.
 
-A call also sends:
+When you save the setup form, and whenever you replace the key, Home Assistant sends:
 
-- Your personality text.
-- With house control on, the names and areas of your exposed devices, and descriptions of what the voice can do, including your exposed scripts.
-- With house control on, the results of what the voice looks up or does, such as the state of a light.
+- Your OpenRouter key, to check that it works.
+
+During a call, and only then, it sends:
+
+- Your OpenRouter key and the name of the model.
+- The sound from the microphone of the device you call from, for as long as the call lasts. That includes whatever can be heard in the background.
+- Your personality text and the voice you chose.
+- With house control on, the names, other names and areas of the devices you have exposed to Assist, and the names and descriptions of your exposed scripts.
+- With house control on, the result of everything the voice does or looks up, such as the states and details of exposed devices, lists, and the date, time and time zone.
 - With history on, what the voice looks up in the logbook: the times at which exposed devices changed, and the names of the automations, scripts and people that caused the changes. This can show when a door was opened or when someone was home. With history off, which is the default, none of it is sent.
-- The name of this project and the address of this repository, so OpenRouter can tell which app is calling. OpenRouter lists apps with their usage in its [public app rankings](https://openrouter.ai/rankings), so your calls count there under the name Constellation.
+- The name Constellation and the address of this repository, so OpenRouter can tell which app is calling. OpenRouter lists apps with their usage in its [public app rankings](https://openrouter.ai/rankings), so your calls count there under the name Constellation.
 
-What OpenRouter and the model provider keep is set by their terms and your OpenRouter account settings.
+As with anything you do online, OpenRouter also sees the public IP address of your home. Replies come back the same way: audio, and the text of what the voice says.
+
+Devices you have not exposed to Assist are never sent. If you reach Home Assistant through a relay such as Home Assistant Cloud, a call passes through it too.
+
+What OpenRouter and OpenAI keep, and for how long, is set by their privacy policies and your OpenRouter account settings.
+
+Two things outside Constellation's own code also use the internet. If you install or update through HACS, HACS downloads the files from GitHub. And Home Assistant itself has its own connections, which this integration does not change.
 
 Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
 

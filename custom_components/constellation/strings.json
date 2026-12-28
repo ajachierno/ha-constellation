@@ -3,12 +3,14 @@
     "step": {
       "user": {
         "title": "Connect to OpenRouter",
-        "description": "Calls are billed to your own OpenRouter account. The key needs access to realtime models and the account needs a balance.\n\n**What is sent, and where**\n\nDuring a call, Home Assistant sends the following to OpenRouter, which passes it on to the company that runs the model (OpenAI, for the models offered here):\n\n- The sound from your microphone, for as long as the call lasts.\n- The names, areas and states of the devices you have exposed to Assist.\n- The result of everything the voice does or looks up in your home.\n\nDevices you have not exposed are not sent. The history of your home is not sent unless you turn that on in the settings afterwards. Outside a call, the only contact with OpenRouter is the check of your key. Nothing is sent to the developer of Constellation.\n\nWhat OpenRouter and the model's company keep, and for how long, is set by their privacy policies and by the settings of your OpenRouter account.",
+        "description": "Calls are billed to your own OpenRouter account. The key needs access to realtime models and the account needs a balance.\n\n**Everything that leaves your network**\n\nConstellation contacts one company, OpenRouter. OpenRouter passes what a call holds on to the company that runs the model, which is OpenAI for the models offered here. Nothing is sent anywhere else, and nothing is sent to the developer of Constellation.\n\nWhen you save this form, and whenever you replace the key:\n\n- Your OpenRouter key, to check that it works.\n\nDuring a call, and only then:\n\n- Your OpenRouter key and the name of the model.\n- The sound from the microphone of the device you call from, for as long as the call lasts. That includes whatever can be heard in the background.\n- Your personality text and the voice you chose.\n- With house control on: the names, other names and areas of the devices you have exposed to Assist, and the names and descriptions of your exposed scripts.\n- With house control on: the result of everything the voice does or looks up, such as the states and details of exposed devices, lists, and the date, time and time zone.\n- With history on, which it is not until you turn it on: the times at which exposed devices changed, and the names of the automations, scripts and people that caused the changes.\n- The name Constellation and the address of its page on GitHub, so that OpenRouter knows which app is calling.\n\nAs with anything you do online, OpenRouter also sees the public IP address of your home. The replies come back the same way.\n\nDevices you have not exposed to Assist are never sent. If you open Home Assistant from outside your home, a call also passes through the service you use for that, such as Home Assistant Cloud.\n\nWhat OpenRouter and OpenAI keep, and for how long, is set by their privacy policies and by the settings of your OpenRouter account.",
         "data": {
-          "api_key": "OpenRouter API key"
+          "api_key": "OpenRouter API key",
+          "understood": "I understand what is sent outside my network"
         },
         "data_description": {
-          "api_key": "The key is stored in Home Assistant and is not sent to the dashboard."
+          "api_key": "The key is stored in Home Assistant and is not sent to the dashboard.",
+          "understood": "Setup does not contact OpenRouter until this is ticked."
         }
       },
       "reauth_confirm": {
@@ -35,7 +37,8 @@
     "error": {
       "invalid_auth": "OpenRouter did not accept this key.",
       "cannot_connect": "Could not reach OpenRouter. Check the internet connection and try again.",
-      "busy": "OpenRouter is busy right now. Try again in a moment."
+      "busy": "OpenRouter is busy right now. Try again in a moment.",
+      "must_confirm": "Tick the box to confirm that you have read what is sent outside your network."
     },
     "abort": {
       "reauth_successful": "The new key has been saved.",
