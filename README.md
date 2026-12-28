@@ -85,7 +85,7 @@ size: large
 | `title` | Any text | No title |
 | `accent` | Colour of the sphere: `[255, 152, 0]`, or any CSS colour | Your theme's primary colour |
 | `size` | `small`, `medium`, `large` | `medium` |
-| `shapes` | `true`, `false`. There are 81 shapes | `true` |
+| `shapes` | `true`, `false`. There are 401 shapes | `true` |
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
 
 The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.

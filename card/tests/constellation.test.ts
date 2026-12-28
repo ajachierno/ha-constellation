@@ -9,6 +9,7 @@ import { sample, seeded, type Motion } from '../src/shapes/shape';
 const FRAME = 0.016;
 const SPIN = 0.11;
 const IDS = SHAPES.map((s) => s.id);
+const SCENES = SHAPES.filter((s) => s.scene).map((s) => s.id);
 const named = (id: string) => SHAPES.find((s) => s.id === id)!;
 const homesOf = (count: number) => generatePoints(count, seeded(3)).positions;
 
@@ -185,7 +186,7 @@ describe('the constellation', () => {
         let speed = new Float32Array(before.length);
         let { links, light } = cloud;
         let last = FRAME;
-        let [showing, previous]: (string | null)[] = [null, null];
+        let recent: string[] = [];
         run(cloud, FRAME, (view) => {
           speed = view.map((v, i) => (v - before[i]!) / FRAME);
           before = view;
@@ -203,11 +204,12 @@ describe('the constellation', () => {
             const apart = (s + last) / 2;
             worst.jolt = Math.max(worst.jolt, furthest(now, speed) / ((JOLT / FRAME) * (apart / FRAME)));
             // A scene that flies off goes further, and its points come back from there.
-            if (cloud.shape && cloud.shape !== showing) {
-              [showing, previous] = [cloud.shape, showing];
+            if (cloud.shape && cloud.shape !== recent[0]) {
+              // Cues can follow each other faster than points come back, so the last three count.
+              recent = [cloud.shape, ...recent].slice(0, 3);
               formed += 1;
             }
-            const flies = [showing, previous].some((id) => id && named(id).scene);
+            const flies = recent.some((id) => named(id).scene);
             const reach = furthest(view, new Float32Array(view.length));
             if (flies) worst.flown = Math.max(worst.flown, reach);
             else worst.reach = Math.max(worst.reach, reach);
@@ -222,7 +224,11 @@ describe('the constellation', () => {
         };
         for (let i = 0; i < 25; i++) {
           const pick = random();
-          if (pick < 0.75) cloud.cue(IDS[Math.floor(random() * IDS.length)]!, true);
+          if (pick < 0.75) {
+            // About one cue in ten is a scene, as when there were eighty shapes, so that some fly off however many shapes there are.
+            const from = random() < 0.08 ? SCENES : IDS;
+            cloud.cue(from[Math.floor(random() * from.length)]!, true);
+          }
           else if (pick < 0.9) {
             if (cloud.phase === 'morphing') endedMidMorph += 1;
             cloud.end();

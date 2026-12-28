@@ -44,7 +44,8 @@ describe('the words of the library', () => {
         expect(hear(said.toUpperCase()), word).toEqual(own);
       }
     }
-  });
+    // Every word of four hundred shapes, twice, takes a while.
+  }, 120_000);
 
   it('has none that is itself read as a no, but for "not sure", "don’t know" and "not responding"', () => {
     const noes = SHAPES.flatMap(({ id, keywords, weak = [] }) =>
