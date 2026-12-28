@@ -217,6 +217,102 @@ async def test_cover_class_set_by_the_owner_counts(hass: HomeAssistant, house: H
     assert is_protected(hass, "cover.study")
 
 
+async def _add_lock_button(hass: HomeAssistant, house: House) -> None:
+    _add(
+        hass,
+        house,
+        "button.front_door",
+        "Let in",
+        "Study",
+        "unknown",
+        device_id=house.lock_device,
+    )
+
+
+async def test_button_on_the_device_of_a_lock(hass: HomeAssistant, house: House):
+    """Pressing it can unlock the door, whatever it is called."""
+    await _add_lock_button(hass, house)
+    assert is_protected(hass, "button.front_door")
+    assert reaches_protected(hass, "button.front_door")
+    for args in ({"name": "Let in"}, {"area": "Study", "domain": ["button"]}):
+        assert await _refusal(hass, "HassTurnOn", args) == REFUSAL
+
+
+@pytest.mark.parametrize("by", ["entity_id", "device_id", "area_id"])
+async def test_button_on_the_device_of_a_lock_in_a_script(
+    hass: HomeAssistant, house: House, by: str
+):
+    await _add_lock_button(hass, house)
+    target = {
+        "entity_id": "button.front_door",
+        "device_id": house.lock_device,
+        "area_id": house.areas["Study"],
+    }[by]
+    entity_id = await _add_script(
+        hass, [{"action": "button.press", "target": {by: target}}]
+    )
+    assert reaches_protected(hass, entity_id)
+    assert await _refusal(hass, "subject", {}) == REFUSAL
+
+
+async def test_button_on_an_unrelated_device(hass: HomeAssistant, house: House):
+    _add(hass, house, "button.study", "Restart", "Study", device_id=house.light_device)
+    assert not is_protected(hass, "button.study")
+    assert await _refusal(hass, "HassTurnOn", {"name": "Restart"}) is None
+    entity_id = await _add_script(
+        hass, [{"action": "button.press", "target": {"entity_id": "button.study"}}]
+    )
+    assert not reaches_protected(hass, entity_id)
+
+
+async def test_sensor_on_the_device_of_a_lock_can_be_read(
+    hass: HomeAssistant, house: House
+):
+    _add(hass, house, "sensor.battery", "Lock battery", device_id=house.lock_device)
+    assert is_protected(hass, "sensor.battery")
+    assert await _refusal(hass, "GetLiveContext", {"name": "Lock battery"}) is None
+
+
+@pytest.mark.parametrize(
+    ("domain", "device_class", "protected"),
+    [
+        ("alarm_control_panel", None, True),
+        ("cover", "garage", True),
+        ("cover", "gate", True),
+        ("cover", "door", True),
+        ("cover", "blind", False),
+    ],
+)
+async def test_what_protects_a_device(
+    hass: HomeAssistant,
+    house: House,
+    domain: str,
+    device_class: str | None,
+    protected: bool,
+):
+    """Kitchen light sits on this device from the start."""
+    assert not is_protected(hass, LIGHT)
+    _add(
+        hass,
+        house,
+        f"{domain}.extra",
+        "Extra",
+        device_class=device_class,
+        device_id=house.light_device,
+    )
+    assert is_protected(hass, LIGHT) is protected
+
+
+async def test_disabled_lock_still_protects_its_device(
+    hass: HomeAssistant, house: House
+):
+    await _add_lock_button(hass, house)
+    er.async_get(hass).async_update_entity(
+        LOCK, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    assert is_protected(hass, "button.front_door")
+
+
 # reaches_protected: scripts
 
 UNLOCK = {"action": "lock.unlock", "target": {"entity_id": LOCK}}
@@ -383,6 +479,64 @@ REACHING = {
             "data": {"media_content_id": "open up", "media_content_type": "custom"},
         }
     ],
+    "integration action with a target": [
+        {"action": "some_integration.do_it", "target": {"entity_id": LIGHT}}
+    ],
+    "integration action with a fixed field": [
+        {
+            "action": "some_integration.do_it",
+            "target": {"entity_id": LIGHT},
+            "data": {"what": "sparkle"},
+        }
+    ],
+    "camera that runs a program": [
+        {
+            "action": "motioneye.action",
+            "target": {"entity_id": "camera.porch"},
+            "data": {"action": "unlock"},
+        }
+    ],
+    "alarm zone behind a sensor": [
+        {
+            "action": "elkm1.sensor_zone_bypass",
+            "target": {"entity_id": "sensor.zone"},
+        }
+    ],
+    "words played as media in one field": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {
+                "media": {
+                    "media_content_id": "open up",
+                    "media_content_type": "custom",
+                }
+            },
+        }
+    ],
+    "templated media": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"media": "{{ x }}"},
+        }
+    ],
+    "template inside media": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {
+                "media": {"media_content_id": "{{ x }}", "media_content_type": "music"}
+            },
+        }
+    ],
+    "templated media id": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"media_content_id": "{{ x }}", "media_content_type": "music"},
+        }
+    ],
     "templated media type": [
         {
             "action": "media_player.play_media",
@@ -436,22 +590,52 @@ NOT_REACHING = {
     "inline scene of lights": [
         {"action": "scene.apply", "data": {"entities": {LIGHT: "on"}}}
     ],
-    "integration action with a target": [
-        {"action": "some_integration.do_it", "target": {"entity_id": LIGHT}}
-    ],
-    "integration action with a fixed field": [
-        {
-            "action": "some_integration.do_it",
-            "target": {"entity_id": LIGHT},
-            "data": {"what": "sparkle"},
-        }
-    ],
-    "templated song": [
+    "fixed song": [
         {
             "action": "media_player.play_media",
             "target": {"entity_id": "media_player.study"},
-            "data": {"media_content_id": "{{ x }}", "media_content_type": "music"},
+            "data": {"media_content_id": "jazz", "media_content_type": "music"},
         }
+    ],
+    "fixed song in one field": [
+        {
+            "action": "media_player.play_media",
+            "target": {"entity_id": "media_player.study"},
+            "data": {
+                "media": {"media_content_id": "jazz", "media_content_type": "music"}
+            },
+        }
+    ],
+    "templated volume": [
+        {
+            "action": "media_player.volume_set",
+            "target": {"entity_id": "media_player.study"},
+            "data": {"volume_level": "{{ x }}"},
+        }
+    ],
+    "spoken message": [
+        {
+            "action": "tts.speak",
+            "target": {"entity_id": "tts.voice"},
+            "data": {
+                "media_player_entity_id": "media_player.study",
+                "message": "Hello {{ x }}",
+            },
+        }
+    ],
+    "helpers": [
+        {"action": "input_boolean.turn_on", "target": {"entity_id": "input_boolean.x"}},
+        {"action": "counter.increment", "target": {"entity_id": "counter.x"}},
+        {"action": "timer.start", "target": {"entity_id": "timer.x"}},
+    ],
+    "actions that touch no device": [
+        {"action": "persistent_notification.create", "data": {"message": "{{ x }}"}},
+        {"action": "logbook.log", "data": {"name": "Me", "message": "{{ x }}"}},
+        {"action": "system_log.write", "data": {"message": "{{ x }}"}},
+        {"action": "shopping_list.add_item", "data": {"name": "{{ x }}"}},
+        {"action": "frontend.set_theme", "data": {"name": "dark"}},
+        {"action": "recorder.purge"},
+        {"action": "logger.set_default_level", "data": {"level": "info"}},
     ],
     "remote switched on": [
         {"action": "remote.turn_on", "target": {"entity_id": "remote.study"}}
@@ -621,12 +805,59 @@ async def test_words_for_another_assistant(
     assert await _refusal(hass, "subject", {"x": "open the garage"}) == REFUSAL
 
 
-@pytest.mark.parametrize("domain", ["homematic", "zwave_js"])
-async def test_opaque_device_action(hass: HomeAssistant, house: House, domain: str):
-    """A device action can write raw values as well."""
-    step = {"device_id": house.light_device, "domain": domain, "type": "set_value"}
+async def test_media_chosen_by_the_caller(hass: HomeAssistant, house: House):
+    """The whole media field can be a template, and holds the type as well."""
+    _add(hass, house, "media_player.kitchen_echo", "Echo", "Kitchen", "idle")
+    config = {
+        "play_it": {
+            "fields": {"media": {"selector": {"media": {}}}},
+            "sequence": [
+                {
+                    "action": "media_player.play_media",
+                    "target": {"entity_id": "media_player.kitchen_echo"},
+                    "data": {"media": "{{ media }}"},
+                }
+            ],
+        }
+    }
+    assert await async_setup_component(hass, "script", {"script": config})
+    async_expose_entity(hass, "conversation", "script.play_it", True)
+    args = {
+        "media": {
+            "media_content_type": "custom",
+            "media_content_id": "open the garage",
+        }
+    }
+    assert await _refusal(hass, "play_it", args) == REFUSAL
+
+
+@pytest.mark.parametrize(
+    "domain", ["homematic", "nut", "rfxtrx", "some_integration", "zha", "zwave_js"]
+)
+@pytest.mark.parametrize("value", ["on", "{{ x }}"])
+async def test_device_action_of_an_unlisted_domain(
+    hass: HomeAssistant, house: House, domain: str, value: str
+):
+    step = {
+        "device_id": house.light_device,
+        "domain": domain,
+        "type": "set_value",
+        "value": value,
+    }
     with pytest.raises(guard._CannotWorkOutError):
         guard._read_step(hass, step)
+
+
+async def test_device_action_that_notifies_a_phone(hass: HomeAssistant, house: House):
+    step = {
+        "device_id": house.light_device,
+        "domain": "mobile_app",
+        "type": "notify",
+        "message": "Hello {{ x }}",
+    }
+    assert guard._read_step(hass, step).device_ids == {house.light_device}
+    with pytest.raises(guard._CannotWorkOutError):
+        guard._read_step(hass, {**step, "type": "something_else"})
 
 
 @pytest.mark.parametrize(
@@ -1325,19 +1556,30 @@ async def test_read_only_tools_exist(hass: HomeAssistant, house: House):
 
 @pytest.mark.parametrize(
     "table",
-    ["OPAQUE_ACTION_DOMAINS", "OPAQUE_NOTIFIERS", "UNDERSTOOD_ACTION_DOMAINS"],
+    ["ACCEPTED_ACTION_DOMAINS", "OPAQUE_NOTIFIERS", "UNDERSTOOD_ACTION_DOMAINS"],
 )
 def test_listed_components_exist(table: str):
-    # Installed separately, but too direct a way in to leave off the list.
-    names = getattr(guard, table) - {"pyscript"}
+    names = getattr(guard, table)
     assert not {name for name in names if not _component_exists(name)}
 
 
-def test_listed_domains_do_not_contradict_each_other():
-    # These are entity domains too, but opaque comes first.
-    both = guard.OPAQUE_ACTION_DOMAINS & guard.UNDERSTOOD_ACTION_DOMAINS
-    assert both == {"ai_task", "conversation"}
-    assert guard.PROTECTED_DOMAINS < guard.ENTITY_DOMAINS
+def test_domains_that_are_not_understood():
+    """Adding one of these to the list would open a way in."""
+    assert not guard.UNDERSTOOD_ACTION_DOMAINS & {
+        "ai_task",
+        "alarm_control_panel",
+        "conversation",
+        "infrared",
+        "lock",
+        "radio_frequency",
+    }
+    assert not guard.UNDERSTOOD_ACTION_DOMAINS & guard.ACCEPTED_ACTION_DOMAINS
+
+
+def test_accepted_device_actions_exist():
+    assert guard.ACCEPTED_DEVICE_ACTIONS == {("mobile_app", "notify")}
+    source = Path(components.__path__[0]) / "mobile_app" / "device_action.py"
+    assert 'CONF_TYPE: "notify"' in source.read_text()
 
 
 def test_opaque_actions_exist():

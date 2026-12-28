@@ -124,66 +124,67 @@ TIMER_COMMAND = "conversation_command"
 # assistant: the Alexa Media Player integration runs "custom" as a spoken
 # sentence, and the others start something made in the Alexa app.
 MEDIA_TYPE = "media_content_type"
+# All the fields of play_media that say what to play. A whole "media" field
+# holds a type as well.
+MEDIA_FIELDS = {"media", "media_content_id", MEDIA_TYPE}
 RELAY_MEDIA_TYPES = {"custom", "routine", "sequence", "skill"}
 
-# Actions that hand over to something Home Assistant can't see into. The names
-# come from going through the actions of every integration in 2026.10.4.
-OPAQUE_ACTION_DOMAINS = {
-    # Words for another assistant, which may control the doors itself.
-    "ai_task",  # Instructions for a model, which may have tools.
-    "alexa_devices",  # Sends text to Alexa as if it was spoken.
-    "conversation",  # Runs a sentence, such as "unlock the door".
-    "google_assistant_sdk",  # Sends text to Google Assistant.
-    "ifttt",  # Starts any applet in the cloud.
-    # Code, commands and web requests.
-    "androidtv",  # Runs any adb shell command.
-    "browser",  # Opens any address.
-    "downloader",  # Requests any address, with any headers.
-    "esphome",  # Runs actions the owner wrote on the device.
-    "fully_kiosk",  # Opens any address or app on a tablet.
-    "hassio",  # Sends input to add-ons, and restores backups.
-    "joaoapps_join",  # Sends commands to a phone.
-    "kiosker",  # Opens any address on a tablet.
-    "kodi",  # Calls any method, including running add-ons.
-    "pyscript",  # Runs the owner's Python code.
-    "python_script",  # Runs the owner's Python code.
-    "rest_command",  # Sends any web request.
-    "shell_command",  # Runs any command.
-    "squeezebox",  # Calls any server command, including plugins.
-    "system_bridge",  # Runs commands and presses keys on a computer.
-    "webostv",  # Sends any command to a TV.
-    # Raw messages to a hub or a bus, where a door is only a number.
-    "ads",  # Writes any variable in a controller.
-    "deconz",  # Writes any field in the gateway.
-    "homematic",  # Writes any device value.
-    "homeworks",  # Sends raw commands.
-    "ihc",  # Writes any resource in the controller.
-    "insteon",  # Triggers scenes by number.
-    "isy994",  # Sends raw node commands.
-    "knx",  # Writes to any group address.
-    "lcn",  # Sends raw commands and switches relays.
-    "modbus",  # Writes any register or coil.
-    "mqtt",  # Publishes to any topic.
-    "pilight",  # Sends raw radio codes.
-    "rflink",  # Sends raw radio codes.
-    "rfxtrx",  # Sends raw radio codes.
-    "zha",  # Writes any attribute and sends any command.
-    "zwave_js",  # Writes any value and calls any method.
-    # Alarm and lock systems with actions that don't name the lock or panel.
-    "abode",  # Changes settings and starts automations of the alarm.
-    "envisalink",  # Switches outputs of the alarm panel.
-    "ness_alarm",  # Switches outputs of the alarm panel.
-    "simplisafe",  # Sets PIN codes.
-    "surepetcare",  # Locks and unlocks pet doors.
-    "switchbot",  # Adds codes to a lock's keypad.
-    "unifi_access",  # Sets how long a door stays unlocked.
+# A script may only use actions the guard knows. Hundreds of integrations bring
+# their own, and some of those open a door without naming it: they pass on a
+# command, write to a bus, or run a program. So the lists below say what is
+# fine, and an action from anywhere else is refused.
+
+# Domains whose actions only ever act on entities of that same domain, or on
+# the ones named in their fields.
+ENTITY_DOMAINS = (
+    {platform.value for platform in Platform}
+    | {
+        "automation",
+        "counter",
+        "input_boolean",
+        "input_button",
+        "input_datetime",
+        "input_number",
+        "input_select",
+        "input_text",
+        "schedule",
+        "script",
+        "timer",
+    }
+) - {
+    # These take instructions in words, and may have tools of their own.
+    "ai_task",
+    "conversation",
+    # These send raw codes, which also open garage doors.
+    "infrared",
+    "radio_frequency",
+    # No action of these is fine, with or without a target.
+    *PROTECTED_DOMAINS,
 }
-# The same for single actions, where the rest of the domain is fine.
+
+# These act on entities of any domain, so every entity they name counts.
+UNDERSTOOD_ACTION_DOMAINS = ENTITY_DOMAINS | {"group", "homeassistant"}
+
+# Also acceptable: these reach no device and pass nothing on.
+ACCEPTED_ACTION_DOMAINS = {
+    "frontend",  # Only changes the theme of the dashboards.
+    "logbook",  # Only adds a line to the logbook.
+    "logger",  # Only changes how much is logged.
+    "persistent_notification",  # Only shows a message in Home Assistant.
+    "recorder",  # Only manages the history database.
+    "shopping_list",  # Only edits the shopping list.
+    "system_log",  # Only writes to or clears the log.
+}
+# The same for steps made with the device picker, by domain and type.
+ACCEPTED_DEVICE_ACTIONS = {
+    # Sends a message to a phone, the same as notify.mobile_app_<name>.
+    ("mobile_app", "notify"),
+}
+
+# Actions that aren't fine, although the rest of their domain is.
 OPAQUE_ACTIONS = {
     # Hands the talking to another assistant, with instructions of its own.
     "assist_satellite.start_conversation",
-    # Some gates open when their number is called.
-    "fritz.dial",
     # Sends infrared or radio codes, which also open garage doors.
     "remote.send_command",
 }
@@ -195,34 +196,6 @@ OPAQUE_NOTIFIERS = {
     "joaoapps_join",  # Sends commands to a phone.
     "llamalab_automate",  # Starts a flow on a phone.
     "rest",  # Sends a web request.
-}
-
-# Domains whose actions only ever act on entities of that same domain.
-ENTITY_DOMAINS = {platform.value for platform in Platform} | {
-    "automation",
-    "counter",
-    "input_boolean",
-    "input_button",
-    "input_datetime",
-    "input_number",
-    "input_select",
-    "input_text",
-    "schedule",
-    "script",
-    "timer",
-}
-
-# Actions from these domains are understood even when they name no target. An
-# action from any other domain has to say what it acts on.
-UNDERSTOOD_ACTION_DOMAINS = ENTITY_DOMAINS | {
-    "frontend",
-    "group",
-    "homeassistant",
-    "logbook",
-    "logger",
-    "persistent_notification",
-    "recorder",
-    "system_log",
 }
 
 # Actions in the script domain that aren't the name of a script.
@@ -285,8 +258,28 @@ class _References:
 
 @callback
 def is_protected(hass: HomeAssistant, entity_id: str) -> bool:
-    """Return True for a lock, an alarm panel, or a garage, gate or door cover."""
+    """Return True for anything on the device of a lock, alarm or garage door.
+
+    That covers a lock, an alarm panel, and a garage, gate or door cover, and
+    also a button on the same device, which may well unlock the door.
+    """
     entity_id = entity_id.strip().lower()
+    if _is_protected_itself(hass, entity_id):
+        return True
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    if entry is None or entry.device_id is None:
+        return False
+    return any(
+        _is_protected_itself(hass, other.entity_id)
+        for other in er.async_entries_for_device(
+            registry, entry.device_id, include_disabled_entities=True
+        )
+    )
+
+
+def _is_protected_itself(hass: HomeAssistant, entity_id: str) -> bool:
+    """Return True for a lock, an alarm panel, or a garage, gate or door cover."""
     domain = entity_id.partition(".")[0]
     if domain in PROTECTED_DOMAINS:
         return True
@@ -759,7 +752,10 @@ def _read_step(hass: HomeAssistant, step: dict[str, Any]) -> _References:
     references = _References()
     if kind == cv.SCRIPT_ACTION_DEVICE_AUTOMATION:
         domain = str(step.get("domain"))
-        if domain in OPAQUE_ACTION_DOMAINS:
+        if (
+            domain not in UNDERSTOOD_ACTION_DOMAINS
+            and (domain, step.get("type")) not in ACCEPTED_DEVICE_ACTIONS
+        ):
             raise _CannotWorkOutError
         _read_fields(hass, step, domain, references)
     elif kind == cv.SCRIPT_ACTION_ACTIVATE_SCENE:
@@ -777,8 +773,7 @@ def _read_action(hass: HomeAssistant, step: dict[str, Any]) -> _References:
     name = name.strip().lower()
     domain, _, action = name.partition(".")
     if (
-        domain in PROTECTED_DOMAINS
-        or domain in OPAQUE_ACTION_DOMAINS
+        domain not in UNDERSTOOD_ACTION_DOMAINS | ACCEPTED_ACTION_DOMAINS
         or name in OPAQUE_ACTIONS
         or (domain == "notify" and _is_opaque_notifier(hass, action))
     ):
@@ -787,7 +782,6 @@ def _read_action(hass: HomeAssistant, step: dict[str, Any]) -> _References:
     if domain == script.DOMAIN and action not in SCRIPT_ACTIONS:
         references.entity_ids.add(_script_entity_id(hass, action))
 
-    has_target = False
     for part in (
         {ATTR_ENTITY_ID: step.get(ATTR_ENTITY_ID)},
         step.get("target"),
@@ -799,13 +793,7 @@ def _read_action(hass: HomeAssistant, step: dict[str, Any]) -> _References:
         if not isinstance(part, dict):
             # A template for the whole part can name any entity.
             raise _CannotWorkOutError
-        if domain not in UNDERSTOOD_ACTION_DOMAINS and _has_template(part):
-            # The model may be able to fill it in, and there's no telling what
-            # the action does with it.
-            raise _CannotWorkOutError
-        has_target |= _read_fields(hass, part, domain, references)
-    if not has_target and domain not in UNDERSTOOD_ACTION_DOMAINS:
-        raise _CannotWorkOutError
+        _read_fields(hass, part, domain, references)
     return references
 
 
@@ -835,30 +823,27 @@ def _is_opaque_notifier(
 
 def _read_fields(
     hass: HomeAssistant, value: Any, domain: str, references: _References
-) -> bool:
-    """Add what the fields of an action refer to, at any depth.
-
-    Returns True if one of them is a target field with something in it.
-    """
-    has_target = False
+) -> None:
+    """Add what the fields of an action refer to, at any depth."""
     if isinstance(value, dict):
         for key, item in value.items():
             if _has_template(key):
                 raise _CannotWorkOutError
             if key in TARGET_FIELDS | ENTITY_LIST_FIELDS and _has_template(item):
                 raise _CannotWorkOutError
-            if key == MEDIA_TYPE and (_has_template(item) or _is_relay_type(item)):
+            if domain == "media_player" and key in MEDIA_FIELDS and _has_template(item):
+                # The model may be able to fill it in.
+                raise _CannotWorkOutError
+            if key == MEDIA_TYPE and _is_relay_type(item):
                 raise _CannotWorkOutError
             if key in TARGET_FIELDS:
-                ids = _target_ids(hass, key, item, domain)
-                references.add(key, ids)
-                has_target |= bool(ids)
+                references.add(key, _target_ids(hass, key, item, domain))
             else:
                 _read_fields(hass, key, domain, references)
-                has_target |= _read_fields(hass, item, domain, references)
+                _read_fields(hass, item, domain, references)
     elif isinstance(value, (list, tuple, set)):
         for item in value:
-            has_target |= _read_fields(hass, item, domain, references)
+            _read_fields(hass, item, domain, references)
     elif isinstance(value, str):
         # An entity named in any other field, such as the ones in a scene.
         references.entity_ids |= {
@@ -866,7 +851,6 @@ def _read_fields(
             for item in _split_ids(value)
             if valid_entity_id(item) and (hass.states.get(item) or _is_guarded(item))
         }
-    return has_target
 
 
 def _is_guarded(entity_id: str) -> bool:
