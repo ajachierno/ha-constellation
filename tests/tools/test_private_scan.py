@@ -18,15 +18,21 @@ NOREPLY = "1+tester@users.noreply.github.com"
 FAKE_KEY = "sk-or-" + "v1-abcdefgh1234"
 
 
-def git(repo: Path, *args: str, email: str = NOREPLY) -> None:
+def git(
+    repo: Path,
+    *args: str,
+    email: str = NOREPLY,
+    committer: str = NOREPLY,
+    author: str = "tester",
+) -> None:
     """Run git in the temporary repository, ignoring the machine's own config."""
     env = os.environ | {
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_AUTHOR_NAME": "tester",
+        "GIT_AUTHOR_NAME": author,
         "GIT_AUTHOR_EMAIL": email,
         "GIT_COMMITTER_NAME": "tester",
-        "GIT_COMMITTER_EMAIL": NOREPLY,
+        "GIT_COMMITTER_EMAIL": committer,
     }
     subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -42,13 +48,13 @@ def commit(
     name: str,
     text: str,
     message: str = "Add a file",
-    email: str = NOREPLY,
+    **identity: str,
 ) -> None:
     path = repo / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     git(repo, "add", name)
-    git(repo, "commit", "-q", "-m", message, email=email)
+    git(repo, "commit", "-q", "-m", message, **identity)
 
 
 @pytest.fixture
@@ -138,3 +144,114 @@ def test_cli_does_not_report_clean_without_a_denylist(repo, tmp_path):
     result = run_cli(repo, tmp_path / "missing.txt")
     assert result.returncode != 0
     assert "clean" not in result.stdout
+
+
+def test_term_removed_in_a_later_commit(repo, denylist):
+    commit(repo, "notes.txt", "zebra-secret\n")
+    commit(repo, "notes.txt", "nothing\n", message="Remove it")
+    [hit] = scan(repo, denylist)
+    assert hit.startswith("history notes.txt (blob ")
+    assert hit.endswith("): zebra-secret")
+
+
+def test_term_in_a_file_path_renamed_later(repo, denylist):
+    commit(repo, "zebra-secret.txt", "nothing\n")
+    git(repo, "mv", "zebra-secret.txt", "plain.txt")
+    git(repo, "commit", "-q", "-m", "Rename")
+    [hit] = scan(repo, denylist)
+    assert hit.startswith("history path zebra-secret.txt (commit ")
+    assert hit.endswith("): zebra-secret")
+
+
+def test_term_on_another_branch(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n")
+    git(repo, "checkout", "-q", "-b", "side")
+    commit(repo, "side.txt", "zebra-secret\n")
+    git(repo, "checkout", "-q", "main")
+    [hit] = scan(repo, denylist)
+    assert hit.startswith("history side.txt (blob ")
+
+
+def test_unstaged_change_to_a_tracked_file(repo, denylist):
+    commit(repo, "notes.txt", "nothing\n")
+    (repo / "notes.txt").write_text("zebra-secret\n", encoding="utf-8")
+    assert scan(repo, denylist) == ["notes.txt: zebra-secret"]
+
+
+@pytest.mark.parametrize("text", ["by Zeb.", "zeb", "ZEB_office", "(zeb)"])
+def test_plain_word_matches_as_a_whole_word(repo, denylist, text):
+    denylist.write_text("zeb\n", encoding="utf-8")
+    commit(repo, "notes.txt", text)
+    assert scan(repo, denylist) == ["notes.txt: zeb"]
+
+
+@pytest.mark.parametrize("text", ["zebra", "ozeb", "zeb2"])
+def test_plain_word_does_not_match_inside_another_word(repo, denylist, text):
+    denylist.write_text("zeb\n", encoding="utf-8")
+    commit(repo, "notes.txt", text)
+    assert scan(repo, denylist) == []
+
+
+def test_term_with_punctuation_matches_inside_other_text(repo, denylist):
+    denylist.write_text("zeb.\n", encoding="utf-8")
+    commit(repo, "notes.txt", "ozeb.example")
+    assert scan(repo, denylist) == ["notes.txt: zeb."]
+
+
+def test_key_in_a_file_name_is_redacted(repo, denylist):
+    commit(repo, f"{FAKE_KEY}.txt", f"{FAKE_KEY}\n")
+    commit(repo, f"{FAKE_KEY}.txt", "nothing\n")
+    hits = scan(repo, denylist)
+    assert hits
+    assert not any(FAKE_KEY in hit for hit in hits)
+
+
+def test_key_in_commit_message_is_not_printed(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n", message=f"Use {FAKE_KEY}")
+    [hit] = scan(repo, denylist)
+    assert hit.endswith(" message: OpenRouter key")
+    assert FAKE_KEY not in hit
+
+
+def test_term_in_author_name(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n", author="zebra-secret")
+    [hit] = scan(repo, denylist)
+    assert " author: zebra-secret" in hit
+
+
+@pytest.mark.parametrize("email", ["tester@example.org", "xnoreply@github.com"])
+def test_committer_email_outside_noreply(repo, denylist, email):
+    commit(repo, "readme.txt", "nothing\n", committer=email)
+    [hit] = scan(repo, denylist)
+    assert hit.endswith(f" committer: {email}")
+
+
+def test_github_may_be_the_committer(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n", committer="noreply@github.com")
+    assert scan(repo, denylist) == []
+
+
+def test_term_in_annotated_tag_message(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n")
+    git(repo, "tag", "-a", "v1", "-m", "Built on zebra-secret")
+    [hit] = scan(repo, denylist)
+    assert hit.startswith("tag v1 ")
+    assert hit.endswith(" message: zebra-secret")
+
+
+def test_tagger_email_outside_noreply(repo, denylist):
+    commit(repo, "readme.txt", "nothing\n")
+    git(repo, "tag", "-a", "v1", "-m", "First", committer="tester@example.org")
+    [hit] = scan(repo, denylist)
+    assert hit.startswith("tag v1 ")
+    assert hit.endswith(" tagger: tester@example.org")
+
+
+@pytest.mark.parametrize("contents", ["", "# only a comment\n\n"])
+def test_cli_fails_with_an_empty_denylist(repo, denylist, contents):
+    denylist.write_text(contents, encoding="utf-8")
+    commit(repo, "readme.txt", "nothing\n")
+    result = run_cli(repo, denylist)
+    assert result.returncode == 1
+    assert "clean" not in result.stdout
+    assert "no terms" in result.stderr
