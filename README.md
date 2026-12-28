@@ -8,6 +8,17 @@ During a call, a line under the sphere says what the voice is doing. When a repl
 
 This project is not made or endorsed by Home Assistant or OpenRouter.
 
+## Screenshots
+
+These pictures were taken during real calls on a real Home Assistant, in Edge on a desktop computer. The question was a recording played as the microphone.
+
+| | |
+| --- | --- |
+| ![The card before a call, with the words "Tap to talk"](docs/idle.png) | ![The card while it listens to a question](docs/listening.png) |
+| Waiting for a tap | Listening to "turn on the living room overhead lights" |
+| ![The card while the voice answers](docs/speaking.png) | ![The card in a light theme, with its points forming a light bulb](docs/light-theme.png) |
+| Answering | A light theme, while the voice explains why a light came on |
+
 ## Requirements
 
 - Home Assistant 2026.10 or newer.
@@ -228,11 +239,11 @@ Home Assistant adds details of its own to that file: information about your syst
 
 ## Tested clients
 
-Setup and live calls have been run on Home Assistant 2026.12 with a scripted client that speaks recorded questions. The card has not yet been used for a live call from a browser or an app.
+Setup and live calls have been run on Home Assistant 2026.12. The card has made live calls in Edge on a desktop computer, with a recording played as the microphone. Nobody has yet spoken to it through a real microphone, and it has not been used in an app.
 
 | Client | Status |
 | --- | --- |
-| Chrome or Edge on a desktop computer | Not yet tested |
+| Chrome or Edge on a desktop computer | Works in Edge with a recorded question. Not yet tested with a real microphone |
 | Home Assistant companion app for Android | Not yet tested |
 | Browser on a wall tablet | Not yet tested |
 | Safari | Untested |
@@ -278,3 +289,17 @@ For anything else, open an [issue](https://github.com/ajachierno/ha-constellatio
 ## Licence
 
 MIT, see [LICENSE](LICENSE). The card includes [three.js](https://threejs.org), which is also under the MIT licence.
+
+## Buy me a coffee
+
+Did you find this helpful? Consider supporting additional development:
+
+<a href="https://www.buymeacoffee.com/ajachiernoo" target="_blank">
+  <img src="docs/bmc_button.png" alt="Buy me a coffee" height="50">
+</a>
+
+<br><br>
+
+<a href="https://www.buymeacoffee.com/ajachiernoo" target="_blank">
+  <img src="docs/buymeacoffee_qr.png" alt="Buy me a coffee QR code" width="200">
+</a>

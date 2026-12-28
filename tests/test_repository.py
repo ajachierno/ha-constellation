@@ -58,10 +58,32 @@ def test_readme_has_the_headings_the_card_links_to():
 
 def test_readme_images_exist():
     targets = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", _readme())
+    targets += re.findall(r'<img src="([^"]+)"', _readme())
     local = [target for target in targets if not target.startswith("https://")]
 
-    assert local == ["docs/card.png"]
-    assert (ROOT / local[0]).is_file()
+    assert local == [
+        "docs/card.png",
+        "docs/idle.png",
+        "docs/listening.png",
+        "docs/speaking.png",
+        "docs/light-theme.png",
+        "docs/bmc_button.png",
+        "docs/buymeacoffee_qr.png",
+    ]
+    for target in local:
+        data = (ROOT / target).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n", target
+        # No notes from the program or the computer that made the picture.
+        for chunk in (b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"tIME"):
+            assert chunk not in data, target
+
+
+def test_readme_asks_for_a_coffee_last():
+    readme = _readme()
+
+    assert readme.count("https://www.buymeacoffee.com/") == 2
+    assert readme.rstrip().endswith("</a>")
+    assert readme.rindex("## Buy me a coffee") > readme.rindex("## Licence")
 
 
 def test_readme_links_within_itself():
