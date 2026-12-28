@@ -8,10 +8,8 @@ goes through ``Call._finish``.
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 import re
-from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +20,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    AUDIO_RATE,
     CONF_ALLOW_PROTECTED,
     CONF_DAILY_MIN,
     CONF_HOUSE_CONTROL,
@@ -31,6 +28,7 @@ from .const import (
     CONF_VOICE,
     DEFAULT_OPTIONS,
 )
+from .outbox import Outbox
 from .realtime import EVENTS, RealtimeError, connect, parse_event, session_update
 from .timers import CallTimers
 from .tools import HouseTools
@@ -40,12 +38,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-BYTES_PER_S = AUDIO_RATE * 2
-MAX_FRAME_BYTES = 64 * 1024
-# How far the microphone may run ahead of the clock.
-BURST_BYTES = 2 * BYTES_PER_S
-# How much audio may wait for a slow connection. The oldest is dropped first.
-MAX_WAITING_BYTES = 2 * BYTES_PER_S
 # How long OpenRouter gets to say goodbye before the connection is cut.
 CLOSE_S = 3
 MAX_ERRORS_LOGGED = 5
@@ -77,18 +69,10 @@ class Call:
         self._timers = CallTimers(hass, self._data.usage, self._options, self._end_soon)
 
         self._task: asyncio.Task[None] | None = None
-        # What waits to go upstream. Audio is kept apart, with its size.
-        self._outbox: deque[dict[str, Any]] = deque()
-        self._audio: deque[tuple[int, str]] = deque()
-        self._audio_bytes = 0
-        self._has_mail = asyncio.Event()
+        self._outbox = Outbox(hass)
         self._started_at = hass.loop.time()
         self._open = False
         self._ended = False
-
-        # Microphone bytes that may still come in, refilled as time passes.
-        self._credit: float = BURST_BYTES
-        self._refilled_at = self._started_at
 
         # OpenRouter has taken our settings, so a later error is not about them.
         self._configured = False
@@ -128,34 +112,8 @@ class Call:
     @callback
     def append_audio(self, data: str) -> None:
         """Pass on microphone audio, base64 PCM16. Drops what is unusable."""
-        # The first check saves decoding something huge: base64 adds a third.
-        if not self._open or len(data) > MAX_FRAME_BYTES * 3 // 2:
-            return
-        try:
-            size = len(base64.b64decode(data, validate=True))
-        except ValueError:
-            return
-        if not 0 < size <= MAX_FRAME_BYTES or size % 2:
-            return
-        self._timers.card_seen()
-        if not self._within_budget(size):
-            return
-        self._audio.append((size, data))
-        self._audio_bytes += size
-        while self._audio_bytes > MAX_WAITING_BYTES:
-            self._audio_bytes -= self._audio.popleft()[0]
-        self._has_mail.set()
-
-    def _within_budget(self, size: int) -> bool:
-        """Return False for audio that runs too far ahead of the clock."""
-        now = self._hass.loop.time()
-        refill = (now - self._refilled_at) * BYTES_PER_S
-        self._credit = min(BURST_BYTES, self._credit + refill)
-        self._refilled_at = now
-        if size > self._credit:
-            return False
-        self._credit -= size
-        return True
+        if self._open and self._outbox.add_audio(data):
+            self._timers.card_seen()
 
     async def end(self, reason: str) -> None:
         """End the call and wait until its socket is closed."""
@@ -244,21 +202,10 @@ class Call:
     async def _write(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         try:
             while True:
-                while event := self._next_to_send():
-                    await ws.send_json(event)
-                self._has_mail.clear()
-                await self._has_mail.wait()
+                event = await self._outbox.next()
+                await ws.send_json(event)
         except ConnectionError:
             self._finish("upstream_closed")
-
-    def _next_to_send(self) -> dict[str, Any] | None:
-        if self._outbox:
-            return self._outbox.popleft()
-        if self._audio:
-            size, data = self._audio.popleft()
-            self._audio_bytes -= size
-            return {"type": EVENTS["audioAppend"], "audio": data}
-        return None
 
     async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         async for message in ws:
@@ -276,8 +223,7 @@ class Call:
     @callback
     def _emit(self, event: dict[str, Any]) -> None:
         if self._open:
-            self._outbox.append(event)
-            self._has_mail.set()
+            self._outbox.add(event)
 
     # What OpenRouter says
 
