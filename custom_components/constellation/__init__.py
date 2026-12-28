@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
+from .frontend import async_register_frontend, async_unregister_frontend
 from .usage import Usage
 from .websocket_api import async_register
 
@@ -55,6 +56,7 @@ async def async_setup_entry(
         await data.async_end_calls()
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, on_stop))
+    await async_register_frontend(hass)
     return True
 
 
@@ -66,6 +68,13 @@ async def async_unload_entry(
     # A reload reads it again right away.
     await entry.runtime_data.usage.async_save()
     return True
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: ConstellationConfigEntry
+) -> None:
+    """Clean up when the integration is deleted. A reload doesn't get here."""
+    await async_unregister_frontend(hass)
 
 
 async def start_reauth(hass: HomeAssistant, entry: ConstellationConfigEntry) -> None:
