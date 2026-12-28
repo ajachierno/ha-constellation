@@ -12,7 +12,7 @@ export const thoughtBubble: Shape = {
   id: 'thought-bubble',
   label: 'Thought bubble',
   family: 'data',
-  keywords: ['thinking', 'let me think', 'thought about', 'thinking about', 'wondering', 'imagine', 'dream', 'dreams'],
+  keywords: ['thinking', 'thought about', 'thinking about', 'wondering', 'imagine', 'dream', 'dreams'],
   weak: ['idea', 'ideas'],
   outline: [
     { line: cloud, width: 0.05, part: 'cloud' },

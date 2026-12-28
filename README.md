@@ -10,6 +10,10 @@ This project is not made or endorsed by Home Assistant or OpenRouter.
 
 ## Screenshots
 
+![The card during a call: its points form a sun, a dishwasher, a dog, a slice of pizza and a padlock as the voice speaks of each](docs/demo.gif)
+
+The clip has no sound. It is the card itself, playing a reply written for the recording, so that it shows a few of the 401 shapes one after another. No call was made for it.
+
 These pictures were taken during real calls on a real Home Assistant, in Edge on a desktop computer. The question was a recording played as the microphone.
 
 | | |

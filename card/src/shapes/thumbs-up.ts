@@ -7,7 +7,7 @@ export const thumbsUp: Shape = {
   id: 'thumbs-up',
   label: 'Thumbs up',
   family: 'good news',
-  keywords: ['thumbs up', 'sounds good', 'good job', 'great job', 'nice work', 'you got it'],
+  keywords: ['thumbs up', 'good job', 'great job', 'nice work', 'you got it'],
   outline: [
     // The cuff.
     { line: rounded(0.05, 0.1, 0.23, 0.6, 0.03), width: 0.04 },

@@ -63,6 +63,7 @@ def test_readme_images_exist():
 
     assert local == [
         "docs/card.png",
+        "docs/demo.gif",
         "docs/idle.png",
         "docs/listening.png",
         "docs/speaking.png",
@@ -72,7 +73,8 @@ def test_readme_images_exist():
     ]
     for target in local:
         data = (ROOT / target).read_bytes()
-        assert data[:8] == b"\x89PNG\r\n\x1a\n", target
+        start = b"GIF89a" if target.endswith(".gif") else b"\x89PNG\r\n\x1a\n"
+        assert data.startswith(start), target
         # No notes from the program or the computer that made the picture.
         for chunk in (b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"tIME"):
             assert chunk not in data, target
