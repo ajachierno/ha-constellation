@@ -192,6 +192,22 @@ def test_plain_word_does_not_match_inside_another_word(repo, denylist, text):
     assert scan(repo, denylist) == []
 
 
+@pytest.mark.parametrize(
+    ("term", "text"),
+    [("zebrasecret", "myzebrasecretfile"), ("zebras", "Zebrasecret")],
+)
+def test_long_plain_word_matches_inside_another_word(repo, denylist, term, text):
+    denylist.write_text(f"{term}\n", encoding="utf-8")
+    commit(repo, "notes.txt", text)
+    assert scan(repo, denylist) == [f"notes.txt: {term}"]
+
+
+def test_five_character_word_matches_only_as_a_whole_word(repo, denylist):
+    denylist.write_text("zebra\n", encoding="utf-8")
+    commit(repo, "notes.txt", "zebras")
+    assert scan(repo, denylist) == []
+
+
 def test_term_with_punctuation_matches_inside_other_text(repo, denylist):
     denylist.write_text("zeb.\n", encoding="utf-8")
     commit(repo, "notes.txt", "ozeb.example")

@@ -1,8 +1,8 @@
 """Check the repository for private strings before it is pushed.
 
 The terms to look for live in a deny-list file kept outside the repository, one
-per line. A term made only of letters and digits matches as a whole word; any
-other term matches anywhere. OpenRouter keys and email addresses other than
+per line. A short term made only of letters and digits matches as a whole word;
+any other term matches anywhere. OpenRouter keys and email addresses other than
 GitHub's no-reply ones are always reported.
 
 Tracked files, the index, everything reachable from any ref and the commit and
@@ -19,6 +19,8 @@ from pathlib import Path
 
 KEY_PATTERN = re.compile(r"sk-or-[A-Za-z0-9-]{8,}", re.IGNORECASE)
 NOREPLY_SUFFIX = "@users.noreply.github.com"
+# Longer plain words are matched even when glued inside other text.
+WHOLE_WORD_MAX = 5
 # GitHub commits merges and web edits under this address.
 GITHUB_COMMITTER = "noreply@github.com"
 
@@ -42,7 +44,7 @@ def _read_terms(denylist: Path) -> dict[str, re.Pattern[str]]:
         if not line or line.startswith("#"):
             continue
         pattern = re.escape(line.casefold())
-        if line.isalnum():
+        if line.isalnum() and len(line) <= WHOLE_WORD_MAX:
             # A short name must not match inside a longer word.
             pattern = rf"(?<![^\W_]){pattern}(?![^\W_])"
         terms[line] = re.compile(pattern)
