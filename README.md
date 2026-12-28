@@ -202,7 +202,7 @@ Home Assistant adds details of its own to that file: information about your syst
 
 ## Tested clients
 
-The integration has not yet been run in a real Home Assistant or on a live call.
+Setup and live calls have been run on Home Assistant 2026.12 with a scripted client that speaks recorded questions. The card has not yet been used for a live call from a browser or an app.
 
 | Client | Status |
 | --- | --- |
