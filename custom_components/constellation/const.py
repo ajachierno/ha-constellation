@@ -22,7 +22,20 @@ CONF_DAILY_MIN = "daily_minutes"  # default 60, 0 = no limit
 CONF_ADMIN_ONLY = "admin_only"  # default False
 
 DEFAULT_VOICE = "marin"
-# Filled in from the model's documented voices along with the realtime client.
-VOICES: list[str] = []
+# The model's OpenRouter page lists no voices (only "marin" appears, in the
+# realtime guide), so these are OpenAI's documented realtime voices. Check them
+# against the model page when changing models.
+VOICES = [
+    "alloy",
+    "ash",
+    "ballad",
+    "cedar",
+    "coral",
+    "echo",
+    "marin",
+    "sage",
+    "shimmer",
+    "verse",
+]
 
 CARD_URL = "/constellation/constellation-card.js"
