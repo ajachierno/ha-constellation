@@ -1424,14 +1424,19 @@ async def _intent_tool(hass: HomeAssistant, intent_type: str) -> llm.IntentTool:
     return llm.IntentTool(f"test__{intent_type}", handler, integration="test")
 
 
-@pytest.mark.parametrize("command", ["unlock the front door", "turn on a light"])
-async def test_timer_with_a_command_is_refused(
-    hass: HomeAssistant, house: House, command: str
-):
-    """A timer can say a sentence to Home Assistant when it ends."""
-    tool = await _intent_tool(hass, "HassStartTimer")
-    for name in ("Pasta", "Kitchen light"):
-        args = {"name": name, "seconds": 1, "conversation_command": command}
+async def test_timers_can_only_be_cancelled(hass: HomeAssistant, house: House):
+    """Home Assistant keeps the other timer tools for devices that have timers.
+
+    One that is started can also say a sentence to Home Assistant when it ends,
+    such as "unlock the front door".
+    """
+    api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, _context())
+    offered = {tool.name for tool in api.tools if "Timer" in tool.name}
+    assert offered == {"intent__HassCancelAllTimers"}
+
+    command = "unlock the front door"
+    for args in ({"minutes": 5}, {"seconds": 1, "conversation_command": command}):
+        tool = await _intent_tool(hass, "HassStartTimer")
         assert await refusal_for(hass, _context(), tool, args) == REFUSAL
 
 
@@ -1440,17 +1445,10 @@ async def test_timer_with_a_command_is_refused(
 UNTARGETED_ARGS = {
     "HassBroadcast": {"message": "Dinner is ready"},
     "HassCancelAllTimers": {},
-    "HassCancelTimer": {"start_minutes": 5},
-    "HassDecreaseTimer": {"minutes": 1},
     "HassGetWeather": {},
-    "HassIncreaseTimer": {"minutes": 1},
-    "HassPauseTimer": {},
     "HassShoppingListAddItem": {"item": "Milk"},
     "HassShoppingListCompleteItem": {"item": "Milk"},
     "HassShoppingListLastItems": {},
-    "HassStartTimer": {"minutes": 5, "conversation_command": " "},
-    "HassTimerStatus": {},
-    "HassUnpauseTimer": {},
 }
 
 
@@ -1511,7 +1509,7 @@ async def test_search_and_play_matches_media_players(hass: HomeAssistant, house:
 async def test_untargeted_intent_with_targets_is_matched(
     hass: HomeAssistant, house: House, args: dict, expected: str | None
 ):
-    tool = await _intent_tool(hass, "HassCancelTimer")
+    tool = await _intent_tool(hass, "HassCancelAllTimers")
     assert await refusal_for(hass, _context(), tool, args) == expected
 
 
@@ -1837,17 +1835,28 @@ def test_target_fields_match_home_assistant():
 
 def test_imported_components_are_in_the_manifest():
     """Hassfest rejects an import of a component the manifest doesn't name."""
-    source = Path(guard.__file__)
-    manifest = json.loads((source.parent / "manifest.json").read_text())
+    folder = Path(guard.__file__).parent
+    manifest = json.loads((folder / "manifest.json").read_text())
     named = {*manifest["dependencies"], *manifest["after_dependencies"]}
     prefix = "homeassistant.components"
-    imported = set()
-    for node in ast.walk(ast.parse(source.read_text())):
-        if not isinstance(node, ast.ImportFrom):
-            continue
-        if node.module == prefix:
-            imported |= {alias.name for alias in node.names}
-        elif node.module.startswith(f"{prefix}."):
-            imported.add(node.module.removeprefix(f"{prefix}.").split(".")[0])
-    assert imported
-    assert imported <= named
+    modules = sorted(folder.rglob("*.py"))
+    assert {"frontend.py", "guard.py", "websocket_api.py"} <= {m.name for m in modules}
+    for module in modules:
+        imported = set()
+        for node in ast.walk(ast.parse(module.read_text())):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module == prefix:
+                names = [f"{prefix}.{alias.name}" for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                if name.startswith(f"{prefix}."):
+                    imported.add(name.removeprefix(f"{prefix}.").split(".")[0])
+        # A module that is a platform of a component, such as diagnostics.py,
+        # may import that one.
+        assert imported <= named | {module.stem}, module.name
+        if module.name == "guard.py":
+            assert imported

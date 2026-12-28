@@ -96,6 +96,8 @@ While "Allow locks, alarms and garage doors" is off, which is the default, the v
 
 The voice can still tell you the state of anything you have exposed, including whether a door is locked.
 
+With the option on or off, the voice can cancel timers that were set by voice, but not start, change or read them.
+
 > Warning: some integrations expose a door release as an ordinary switch or button. Constellation knows a number of these, but that list cannot be complete. The same goes for anything you have wired to a door yourself: a relay, smart plug or button pusher, a template entity (one you define with a formula), or an entity from MQTT or ESPHome, two common ways to connect home-built devices. If one of these is exposed to Assist, anyone who can start a call can operate it, even with the option off.
 >
 > Home Assistant exposes switches and covers to Assist by default, so a door relay may already be on the list. Before your first call, go to Settings, then Voice assistants, then Expose, and take off anything that opens a door through a generic relay.
@@ -115,10 +117,10 @@ The check refuses what it cannot follow. You may see this with:
 - Scripts and automations that use an action belonging to one brand or integration. Examples are Sonos snapshots, `hue.activate_scene`, Music Assistant's play action, MQTT messages, ESPHome actions, web requests and shell commands.
 - Scripts that send remote control codes, or start a conversation on a voice satellite.
 - Scripts that choose what to play when they run, or take a target or an action from a template. Templates in fields such as brightness or a message are fine.
-- Scripts that refer to a script, scene, area, floor, device or label that is missing or unavailable, and scenes that do not list their entities.
+- Scripts that refer to a script, scene, cover or group, area, floor, device or label that is missing or unavailable, and scenes that do not list their entities.
 - Scripts and automations that only read a lock, alarm or garage door in a condition or trigger.
 - Room requests with no device type, such as "turn on the hallway", if the room has an exposed lock, alarm or garage door.
-- Timers named after a protected device or in an area that has one, and timers that carry a command.
+- Cancelling the timers of an area that has an exposed lock, alarm or garage door.
 - Relay outputs of some alarm panels, Axis devices and UniFi Protect, even if one only switches a light.
 - Intent scripts, which are voice commands you write in `configuration.yaml`, and tools from other integrations that are not marked as read-only.
 
@@ -130,7 +132,8 @@ Calls cost money. They are paid from your OpenRouter credit, at the rates on the
 
 At the time of writing, OpenRouter's [realtime documentation](https://openrouter.ai/docs/guides/overview/multimodal/realtime) says:
 
-- It holds $0.50 of your balance for each session, so each call running at the same time needs about $1 of balance. The hold is not a charge.
+- It holds $0.50 of your balance for each open session. The hold is not a charge, and is released when the session closes.
+- All holds together, plus recent spending that has not been settled yet, must fit within half your balance. That comes to about $1 of balance for each call running at the same time.
 - A session lasts at most 30 minutes, and ends after 5 minutes with no traffic.
 
 Three settings limit what calls can cost:
@@ -178,11 +181,13 @@ A call also sends:
 - Your personality text.
 - With house control on, the names and areas of your exposed devices, and descriptions of what the voice can do, including your exposed scripts.
 - With house control on, the results of what the voice looks up or does, such as the state of a light.
-- The name of this project and the address of this repository, so OpenRouter can tell which app is calling.
+- The name of this project and the address of this repository, so OpenRouter can tell which app is calling. OpenRouter lists apps with their usage in its [public app rankings](https://openrouter.ai/rankings), so your calls count there under the name Constellation.
 
 What OpenRouter and the model provider keep is set by their terms and your OpenRouter account settings.
 
 Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
+
+If you turn on debug logging for Home Assistant's own `websocket_api` component, the log also gets the audio of your calls and the text of the replies, because they travel over that connection. Turn it off before a call, and check a log for this before you share it.
 
 The diagnostics download holds the Home Assistant and Constellation versions, today's seconds and your settings, including the personality text. The key is redacted.
 

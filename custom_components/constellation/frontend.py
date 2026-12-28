@@ -16,6 +16,8 @@ from .const import CARD_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
+# Python would take the folder for this module if it had an __init__.py, so it
+# must never get one.
 CARD_FILE = Path(__file__).parent / "frontend" / "constellation-card.js"
 
 # A path can only be registered once while Home Assistant runs.

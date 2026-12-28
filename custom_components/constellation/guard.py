@@ -156,44 +156,27 @@ SINGLE_DOMAIN_INTENTS = {
 # handler has to come from: the owner can replace any intent with their own.
 # Read in Home Assistant 2026.10.4. None of these can call an action on a lock,
 # an alarm panel or a cover.
-_TIMERS = "homeassistant.components.intent.timers"
 _SHOPPING_LIST = "homeassistant.components.shopping_list.intent"
 UNTARGETED_INTENTS = {
     # Only calls assist_satellite.announce, on satellites.
     "HassBroadcast": "homeassistant.components.assist_satellite.intent",
-    # Only removes timers. Skips the ones that carry a command.
-    "HassCancelAllTimers": _TIMERS,
-    # Only removes a timer. Skips the ones that carry a command.
-    "HassCancelTimer": _TIMERS,
-    # Only changes a timer's time. Skips the ones that carry a command.
-    "HassDecreaseTimer": _TIMERS,
+    # Only removes timers. Skips the ones that carry a command. The other timer
+    # intents need a device that has timers, which a call is not.
+    "HassCancelAllTimers": "homeassistant.components.intent.timers",
     # Only reads the state of a weather entity.
     "HassGetWeather": "homeassistant.components.weather.intent",
-    # Only changes a timer's time. Skips the ones that carry a command.
-    "HassIncreaseTimer": _TIMERS,
-    # Only pauses a timer. Skips the ones that carry a command.
-    "HassPauseTimer": _TIMERS,
     # Only edits the shopping list.
     "HassShoppingListAddItem": _SHOPPING_LIST,
     # Only edits the shopping list.
     "HassShoppingListCompleteItem": _SHOPPING_LIST,
     # Only reads the shopping list.
     "HassShoppingListLastItems": _SHOPPING_LIST,
-    # Only notifies the device it runs on, unless it is given a command. That
-    # case can do anything a sentence can, and is refused below.
-    "HassStartTimer": _TIMERS,
-    # Only reads timers.
-    "HassTimerStatus": _TIMERS,
-    # Only resumes a timer. Skips the ones that carry a command.
-    "HassUnpauseTimer": _TIMERS,
 }
 # The same for tools that aren't intents.
 UNTARGETED_TOOLS = {
     # Only calls media_player.play_media, on one media player.
     "media_player__play_media": "homeassistant.components.media_player.llm",
 }
-# What a timer says to Home Assistant when it ends, such as "unlock the door".
-TIMER_COMMAND = "conversation_command"
 
 # Media types that some smart speakers take as an instruction to their own
 # assistant: the Alexa Media Player integration runs "custom" as a spoken
@@ -497,11 +480,12 @@ def _is_allowed(
         if not intent.is_blank_slot_value(value)
     }
     if _is_untargeted(tool, handler):
-        if TIMER_COMMAND in args or _is_relay_type(args.get(MEDIA_TYPE)):
+        if _is_relay_type(args.get(MEDIA_TYPE)):
             return False
         if not TARGET_ARGS & args.keys():
             return True
-        # A timer's name isn't an entity, but refuse one that sounds like it.
+        # The name here may not be that of an entity, but refuse one that sounds
+        # like it.
         constraints = _plain_constraints(args)
     elif handler is not None:
         constraints = _intent_constraints(tool.intent_type, handler, args)

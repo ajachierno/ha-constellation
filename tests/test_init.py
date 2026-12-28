@@ -31,6 +31,21 @@ async def test_setup_and_unload(hass: HomeAssistant):
     assert entry.state is ConfigEntryState.NOT_LOADED
 
 
+async def test_removal_deletes_the_count_of_call_time(
+    hass: HomeAssistant, hass_storage
+):
+    entry = await _loaded_entry(hass)
+    entry.runtime_data.usage.add(60)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert "constellation.usage" in hass_storage
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert "constellation.usage" not in hass_storage
+
+
 async def test_start_reauth_opens_one_flow(hass: HomeAssistant):
     entry = await _loaded_entry(hass)
 

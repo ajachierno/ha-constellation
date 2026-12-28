@@ -203,8 +203,6 @@ def test_event_names():
         "speechStarted": "input_audio_buffer.speech_started",
         "speechStopped": "input_audio_buffer.speech_stopped",
         "replyWords": "response.output_audio_transcript.delta",
-        "replyTranscript": "response.output_audio_transcript.done",
-        "heardTranscript": "conversation.item.input_audio_transcription.completed",
         "toolCall": "response.function_call_arguments.done",
         "error": "error",
     }

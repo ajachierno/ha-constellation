@@ -57,6 +57,10 @@ class Usage:
         """Write right now instead of in the background."""
         await self._store.async_save(self._to_store())
 
+    async def async_remove(self) -> None:
+        """Delete what was saved."""
+        await self._store.async_remove()
+
     def seconds_today(self) -> float:
         """Return the call time of today that has been counted."""
         self._start_new_day()

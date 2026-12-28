@@ -77,6 +77,8 @@ async def async_remove_entry(
 ) -> None:
     """Clean up when the integration is deleted. A reload doesn't get here."""
     await async_unregister_frontend(hass)
+    # Not the one of the entry, which there is only if it has been loaded.
+    await Usage(hass).async_remove()
 
 
 async def start_reauth(hass: HomeAssistant, entry: ConstellationConfigEntry) -> None:
