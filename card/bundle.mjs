@@ -18,6 +18,8 @@ export async function bundle() {
     ...shared,
     entryPoints: ['src/index.ts'],
     format: 'esm',
+    // The library's licence asks that its notice goes wherever its code does.
+    legalComments: 'eof',
     banner: { js: '/* Constellation dashboard card. MIT License. */' },
     define: { MIC_WORKLET_SOURCE: JSON.stringify(worklet.outputFiles[0].text) },
   });

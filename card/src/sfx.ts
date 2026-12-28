@@ -29,7 +29,6 @@ export type Family =
   | 'data'
   | 'good news'
   | 'warning'
-  | 'play'
   | 'travel';
 
 /** The two notes of each family in Hz, and their level against the others. */
@@ -45,7 +44,6 @@ export const TONES: Record<Family, { pair: readonly [number, number]; level: num
   'good news': { pair: [523.25, 783.99], level: 0.9 },
   // Lower and dimmer than the rest, and not an alarm.
   warning: { pair: [293.66, 349.23], level: 0.6 },
-  play: { pair: [440, 659.26], level: 1 },
   travel: { pair: [392, 587.33], level: 1 },
 };
 

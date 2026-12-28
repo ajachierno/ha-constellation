@@ -14,6 +14,11 @@ describe('the build', () => {
     expect(first).not.toContain('sourceMappingURL');
   });
 
+  it('keeps the copyright notice of the library it carries', async () => {
+    const code: string = await bundle();
+    expect(code).toMatch(/@license\s+\* Copyright .* Three\.js Authors\s+\* SPDX-License-Identifier: MIT/);
+  });
+
   it('carries the microphone worklet as a Blob URL that posts 100 ms chunks', async () => {
     const code: string = await bundle();
     const card = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(code)}`);
