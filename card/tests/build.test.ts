@@ -1,7 +1,7 @@
 /** The built card: one file, the same every time, with the microphone worklet inside it. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-// @ts-ignore The build script is plain JavaScript and ships no types.
-import { bundle } from '../build.mjs';
+// @ts-ignore The bundler is plain JavaScript and ships no types.
+import { bundle } from '../bundle.mjs';
 
 afterEach(() => void vi.restoreAllMocks());
 

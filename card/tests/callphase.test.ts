@@ -90,6 +90,16 @@ describe('the stage of a call', () => {
     expect(call.phase).toBe('working');
   });
 
+  it('stays speaking when the work ends during the reply, and has no reply left to wait for', () => {
+    talking();
+    call.setWorking(true);
+    call.setSpeaking(true);
+    call.setWorking(false);
+    expect(call.phase).toBe('speaking');
+    call.setSpeaking(false);
+    expect(call.phase).toBe('ready');
+  });
+
   it('ends from any stage, and starts the next call clean', () => {
     call.start();
     call.live();
@@ -98,7 +108,6 @@ describe('the stage of a call', () => {
     call.end();
     vi.advanceTimersByTime(5000);
     call.setHearing(true);
-    call.setWorking(false);
     expect(seen).toEqual(['connecting', 'ready', null]);
     call.start();
     call.live();

@@ -82,7 +82,7 @@ describe('finding keywords', () => {
   });
 
   it('keeps a word that follows a number with a zero in it', () => {
-    for (const speech of ['The device at 10.0.0.5 alpha', 'It took 0.5 seconds and the alpha']) {
+    for (const speech of ['The device at 192.0.2.5 alpha', 'It took 0.5 seconds and the alpha']) {
       expect(strengths([word('a', ['alpha'])], speech)).toEqual(['a strong']);
     }
   });

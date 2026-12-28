@@ -83,9 +83,9 @@ export function createCallPhase(onChange: (phase: CallPhase | null) => void) {
       speaking = value;
       update();
     },
-    /** A tool has started or finished. Once it has finished, the reply about it is still to come. */
+    /** A tool has started or finished. Once it has finished, the reply about it is still to come, unless one is playing. */
     setWorking(value: boolean): void {
-      if (on && working && !value) think(true);
+      if (on && working && !value && !speaking) think(true);
       working = value;
       update();
     },

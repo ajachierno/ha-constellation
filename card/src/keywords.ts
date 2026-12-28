@@ -27,7 +27,7 @@ const REMARKS = new Set(['problem', 'worries', 'bad', 'doubt', 'rush', 'yet', 'r
 /** A count after a comma is news of its own: "0 open, 3 closed". So is "so": "I couldn't reach it, so the lamp is still on." */
 const COUNT = /^([1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)$/;
 
-/** After a figure, one of these may be inside a longer number: 10.0.0.5, 0.5, 1,200, 10:30. */
+/** After a figure, one of these may be inside a longer number: 192.0.2.5, 0.5, 1,200, 10:30. */
 const JOINT = /[.,:/-]/;
 /** After a 0, these show that it counts nothing: "It fell to 0 and the heating came on." */
 const NOT_COUNTED = new Set([
