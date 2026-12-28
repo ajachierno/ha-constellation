@@ -8,6 +8,20 @@ import pytest
 
 
 @pytest.fixture
+def clock():
+    """A clock the test moves forward with tick(seconds).
+
+    It also runs on by itself, so that timeouts keep working. Home Assistant's
+    timers follow it: one that has become due fires as soon as the loop runs.
+    """
+    from freezegun import freeze_time
+
+    # The middle of the day in the time zone Home Assistant uses in tests.
+    with freeze_time("2026-03-10 19:00:00", tick=True) as frozen:
+        yield frozen
+
+
+@pytest.fixture
 async def fake_openrouter(socket_enabled, monkeypatch):
     """A running FakeOpenRouter that the realtime client points at."""
     from custom_components.constellation import realtime

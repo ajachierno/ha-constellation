@@ -9,20 +9,31 @@ Set before the request:
     key_status       status returned by the key check (default 200)
     key_hang         never answer the key check
 
-Recorded:
-    received         every event the client sent, in order
-    ws_headers       headers of the last upgrade request (case-insensitive)
-    key_headers      headers of the last key check (case-insensitive)
-    model            the ``model`` query parameter of the last upgrade
-    client_closed    True once the client has closed a socket (not us)
+Every socket a client opens is a ``FakeSocket`` in ``sockets``, oldest first.
 
-Methods (all apply to the most recent socket):
-    await wait_connected()      until a client has connected
+A socket records:
+    received         every event the client sent on it, in order
+    headers          headers of its upgrade request (case-insensitive)
+    model            its ``model`` query parameter
+    client_closed    True once the client has closed it (not us)
+    closed           True once it is closed, whoever did it
+
+and has these methods:
     await next_event()          the next unread event from the client
     await push(event)           send a dict as JSON, or a str exactly as given
     await close(code=1000)      close from the server side; returns at once
     await wait_client_closed()  until the client closes its end
+    await wait_closed()         until it is closed, whoever did it
+
+The server itself has:
+    await wait_connected(n=1)   until n sockets have been opened; returns the nth
     await stop()                shut down, after which connections are refused
+    upgrades                    how many websocket upgrades were asked for
+    ws_headers, model           of the last upgrade request, accepted or not
+    key_headers                 headers of the last key check (case-insensitive)
+
+For tests with one socket, the server also has the names of a socket (except
+``headers`` and ``closed``), which mean the most recent one.
 """
 
 import asyncio
@@ -35,6 +46,54 @@ from aiohttp.test_utils import TestServer
 WAIT_S = 5
 
 
+class FakeSocket:
+    """The server's end of one realtime socket."""
+
+    def __init__(self, ws: web.WebSocketResponse, request: web.Request) -> None:
+        self.received: list[dict[str, Any]] = []
+        self.headers = request.headers.copy()
+        self.model = request.query.get("model")
+        self.client_closed = False
+        self.closing: asyncio.Task | None = None
+        self._ws = ws
+        self._unread: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._client_closed = asyncio.Event()
+        self._closed = asyncio.Event()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
+    async def next_event(self) -> dict[str, Any]:
+        return await asyncio.wait_for(self._unread.get(), WAIT_S)
+
+    async def push(self, event: dict[str, Any] | str) -> None:
+        await self._ws.send_str(event if isinstance(event, str) else json.dumps(event))
+
+    async def close(self, code: int = WSCloseCode.OK) -> None:
+        # In a task, because close() waits for the client to answer and the
+        # test may not read from its socket until this returns.
+        self.closing = asyncio.create_task(self._ws.close(code=code))
+
+    async def wait_client_closed(self) -> None:
+        await asyncio.wait_for(self._client_closed.wait(), WAIT_S)
+
+    async def wait_closed(self) -> None:
+        await asyncio.wait_for(self._closed.wait(), WAIT_S)
+
+    async def read(self) -> None:
+        """Take in what the client sends until the socket closes."""
+        async for message in self._ws:
+            if message.type is WSMsgType.TEXT:
+                event = json.loads(message.data)
+                self.received.append(event)
+                self._unread.put_nowait(event)
+        if self.closing is None:
+            self.client_closed = True
+            self._client_closed.set()
+        self._closed.set()
+
+
 class FakeOpenRouter:
     """An aiohttp server with the realtime and key check endpoints."""
 
@@ -43,19 +102,15 @@ class FakeOpenRouter:
         self.upgrade_hang = False
         self.key_status = 200
         self.key_hang = False
-        self.received: list[dict[str, Any]] = []
+        self.sockets: list[FakeSocket] = []
+        self.upgrades = 0
         self.ws_headers: Any = None
         self.key_headers: Any = None
         self.model: str | None = None
-        self.client_closed = False
         self.realtime_url = ""
         self.key_check_url = ""
-        self._ws: web.WebSocketResponse | None = None
-        self._unread: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self._connected = asyncio.Event()
-        self._client_closed = asyncio.Event()
+        self._opened = asyncio.Condition()
         self._stopping = asyncio.Event()
-        self._closing: dict[web.WebSocketResponse, asyncio.Task] = {}
 
         app = web.Application()
         app.router.add_get("/realtime", self._realtime)
@@ -69,31 +124,43 @@ class FakeOpenRouter:
 
     async def stop(self) -> None:
         self._stopping.set()
-        if self._ws is not None and not self._ws.closed:
-            await self.close(WSCloseCode.GOING_AWAY)
-        await asyncio.gather(*self._closing.values())
+        for socket in self.sockets:
+            if not socket.closed and socket.closing is None:
+                await socket.close(WSCloseCode.GOING_AWAY)
+        await asyncio.gather(*(s.closing for s in self.sockets if s.closing))
         await self._server.close()
 
-    async def wait_connected(self) -> None:
-        await asyncio.wait_for(self._connected.wait(), WAIT_S)
+    async def wait_connected(self, count: int = 1) -> FakeSocket:
+        async with asyncio.timeout(WAIT_S), self._opened:
+            await self._opened.wait_for(lambda: len(self.sockets) >= count)
+        return self.sockets[count - 1]
+
+    @property
+    def received(self) -> list[dict[str, Any]]:
+        return self.sockets[-1].received if self.sockets else []
+
+    @property
+    def client_closed(self) -> bool:
+        return bool(self.sockets) and self.sockets[-1].client_closed
 
     async def next_event(self) -> dict[str, Any]:
-        return await asyncio.wait_for(self._unread.get(), WAIT_S)
+        return await (await self._latest()).next_event()
 
     async def push(self, event: dict[str, Any] | str) -> None:
-        await self.wait_connected()
-        await self._ws.send_str(event if isinstance(event, str) else json.dumps(event))
+        await (await self._latest()).push(event)
 
     async def close(self, code: int = WSCloseCode.OK) -> None:
-        await self.wait_connected()
-        # In a task, because close() waits for the client to answer and the
-        # test may not read from its socket until this returns.
-        self._closing[self._ws] = asyncio.create_task(self._ws.close(code=code))
+        await (await self._latest()).close(code)
 
     async def wait_client_closed(self) -> None:
-        await asyncio.wait_for(self._client_closed.wait(), WAIT_S)
+        await (await self._latest()).wait_client_closed()
+
+    async def _latest(self) -> FakeSocket:
+        await self.wait_connected()
+        return self.sockets[-1]
 
     async def _realtime(self, request: web.Request) -> web.StreamResponse:
+        self.upgrades += 1
         self.ws_headers = request.headers.copy()
         self.model = request.query.get("model")
         if self.upgrade_hang:
@@ -103,16 +170,11 @@ class FakeOpenRouter:
             return web.Response(status=self.upgrade_status)
         ws = web.WebSocketResponse(timeout=1)
         await ws.prepare(request)
-        self._ws = ws
-        self._connected.set()
-        async for message in ws:
-            if message.type is WSMsgType.TEXT:
-                event = json.loads(message.data)
-                self.received.append(event)
-                self._unread.put_nowait(event)
-        if ws not in self._closing:
-            self.client_closed = True
-            self._client_closed.set()
+        socket = FakeSocket(ws, request)
+        async with self._opened:
+            self.sockets.append(socket)
+            self._opened.notify_all()
+        await socket.read()
         return ws
 
     async def _key(self, request: web.Request) -> web.Response:
