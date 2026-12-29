@@ -12,7 +12,7 @@ export const lawnMower: Shape = {
   id: 'lawn-mower',
   label: 'Lawn mower',
   family: 'home',
-  keywords: ['lawn mower', 'lawn mowers', 'lawnmower', 'mower', 'mowing', 'mow the lawn', 'mow the grass', 'cut the grass', 'robot mower'],
+  keywords: ['lawn mower', 'lawn mowers', 'lawnmower', 'mower', 'mowing', 'mow the lawn', 'mow the grass', 'cut the grass'],
   weak: ['lawn', 'mow'],
   outline: [
     ...wheel(REAR, 0.14, 'rear'),

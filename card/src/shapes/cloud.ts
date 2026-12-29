@@ -6,7 +6,7 @@ export const cloud: Shape = {
   label: 'Cloud',
   family: 'data',
   keywords: ['cloud', 'backup', 'backups', 'synced'],
-  weak: ['sync', 'upload'],
+  weak: ['sync'],
   except: ['backup plan', 'in sync'],
   outline: [
     // Closed along its flat base, with the arrow well inside it.

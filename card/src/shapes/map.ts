@@ -14,7 +14,7 @@ export const map: Shape = {
   id: 'map',
   label: 'Folded map',
   family: 'travel',
-  keywords: ['maps', 'road map', 'directions', 'route', 'routes', 'navigation', 'navigate', 'detour'],
+  keywords: ['maps', 'road map', 'directions', 'navigation', 'navigate', 'detour'],
   except: ['in both directions', 'follow the directions', 'package directions'],
   outline: [
     { line: [[0.03, 0.75], [0.34, 0.87], [0.66, 0.75], [0.97, 0.87], [0.97, 0.25], [0.66, 0.13], [0.34, 0.25], [0.03, 0.13], [0.03, 0.75]], width: 0.042 },

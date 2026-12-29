@@ -11,7 +11,7 @@ export const flame: Shape = {
   id: 'flame',
   label: 'Flame',
   family: 'home',
-  keywords: ['fire', 'flame', 'flames', 'furnace', 'pilot light', 'gas stove', 'wildfire', 'wildfires'],
+  keywords: ['fire', 'flame', 'flames', 'pilot light', 'gas stove'],
   weak: ['burning'],
   except: ['fire tv', 'fire up', 'fire off', 'fire stick', 'fire tablet', 'fire sale'],
   outline: [

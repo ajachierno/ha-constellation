@@ -4,7 +4,7 @@ export const heartbeat: Shape = {
   id: 'heartbeat',
   label: 'Heartbeat',
   family: 'data',
-  keywords: ['heartbeat', 'blood pressure', 'beats per minute', 'resting heart rate'],
+  keywords: ['heartbeat', 'beats per minute', 'resting heart rate'],
   weak: ['pulse', 'bpm'],
   outline: [
     {

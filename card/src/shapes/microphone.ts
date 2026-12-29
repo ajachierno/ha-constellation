@@ -8,7 +8,7 @@ export const microphone: Shape = {
   id: 'microphone',
   label: 'Microphone',
   family: 'media',
-  keywords: ['microphone', 'microphones', 'mic', 'karaoke', 'podcast', 'podcasts', 'voice recording', 'sing along'],
+  keywords: ['microphone', 'microphones', 'mic', 'karaoke', 'voice recording', 'sing along'],
   outline: [
     { line: [...capsule, capsule[0]!], width: 0.045, weight: 1.2, part: 'head' },
     // The grille.

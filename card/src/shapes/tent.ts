@@ -4,7 +4,7 @@ export const tent: Shape = {
   id: 'tent',
   label: 'Tent',
   family: 'travel',
-  keywords: ['tent', 'tents', 'camping', 'campsite', 'campground', 'camping trip', 'sleeping bag'],
+  keywords: ['tent', 'tents', 'camping', 'campsite', 'campground', 'camping trip'],
   outline: [
     // The front, with its poles crossed at the top.
     { line: [[0.06, 0.14], [0.4, 0.87]], width: 0.046 },

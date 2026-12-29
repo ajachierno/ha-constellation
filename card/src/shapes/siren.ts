@@ -13,7 +13,7 @@ export const siren: Shape = {
   id: 'siren',
   label: 'Siren',
   family: 'home',
-  keywords: ['alarm', 'alarms', 'alarm panel', 'siren', 'armed', 'disarmed'],
+  keywords: ['alarm', 'alarms', 'siren', 'armed', 'disarmed'],
   except: [
     ...['alarm clock', 'alarm clocks', 'set an alarm', 'set your alarm', 'set the alarm for', 'alarm for', 'alarms for'],
     ...['false alarm', 'false alarms', 'cause for alarm', 'armed with'],

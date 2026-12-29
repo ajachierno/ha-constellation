@@ -5,7 +5,7 @@ export const bucket: Shape = {
   id: 'bucket',
   label: 'Bucket',
   family: 'home',
-  keywords: ['bucket', 'buckets', 'pail', 'mop', 'mopping', 'mop the floor', 'car wash', 'wash the car'],
+  keywords: ['bucket', 'buckets', 'pail', 'mopping', 'mop the floor', 'wash the car'],
   except: ['bucket list'],
   outline: [
     { arc: [0.5, 0.62, 0.39, 0, 360], ry: 0.09, width: 0.042 },

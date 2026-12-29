@@ -19,9 +19,9 @@ export const wave: Shape = {
   id: 'wave',
   label: 'Ocean wave',
   family: 'travel',
-  keywords: ['ocean', 'beach', 'surf', 'surfing', 'waves', 'the sea', 'high tide', 'low tide', 'ocean sounds'],
-  weak: ['wave', 'tide'],
-  except: ['heat waves', 'sound waves'],
+  keywords: ['ocean', 'surf', 'surfing', 'waves', 'the sea', 'high tide', 'low tide', 'ocean sounds'],
+  weak: ['wave'],
+  except: ['sound waves'],
   outline: [
     // Up its back, over the crest and down to the lip.
     { line: curve([0.02, 0.28], [0.26, 0.3], [0.2, 0.92], [0.6, 0.92]), width: 0.048, part: 'crest' },

@@ -4,7 +4,7 @@ export const cherry: Shape = {
   id: 'cherry',
   label: 'Cherries',
   family: 'home',
-  keywords: ['cherry', 'cherries', 'cherry pie', 'berries', 'strawberry', 'strawberries', 'blueberries'],
+  keywords: ['cherry', 'cherries', 'cherry pie', 'berries'],
   except: ['cherry pick', 'cherry picked', 'cherry picking'],
   outline: [
     { arc: [0.27, 0.26, 0.2, 0, 360], width: 0.045 },

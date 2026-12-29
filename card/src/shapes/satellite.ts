@@ -23,7 +23,7 @@ export const satellite: Shape = {
   id: 'satellite',
   label: 'Satellite',
   family: 'travel',
-  keywords: ['satellite', 'satellites', 'space station', 'orbit', 'orbiting'],
+  keywords: ['satellite', 'satellites', 'orbiting'],
   except: ['voice satellite', 'voice satellites', 'assist satellite', 'assist satellites'],
   outline: [
     line([[-0.1, -0.13], [-0.1, 0.15], [0.1, 0.15], [0.1, -0.13], [-0.1, -0.13]], 0.04),

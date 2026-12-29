@@ -11,7 +11,7 @@ export const airPurifier: Shape = {
   id: 'air-purifier',
   label: 'Air purifier',
   family: 'home',
-  keywords: ['air purifier', 'air purifiers', 'purifier', 'air quality', 'air filter', 'air filters', 'hepa filter', 'clean air'],
+  keywords: ['air purifier', 'air purifiers', 'purifier', 'air filter', 'air filters', 'hepa filter', 'clean air'],
   outline: [
     { line: rounded(0.22, 0.05, 0.78, 0.7, 0.1), width: 0.045 },
     // The inlet.

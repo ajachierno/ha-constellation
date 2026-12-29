@@ -31,7 +31,7 @@ export const violin: Shape = {
   id: 'violin',
   label: 'Violin',
   family: 'media',
-  keywords: ['violin', 'violins', 'violinist', 'fiddle', 'cello', 'orchestra', 'symphony', 'classical music'],
+  keywords: ['violin', 'violins', 'violinist', 'fiddle', 'orchestra', 'symphony', 'classical music'],
   outline: [
     ...side(1),
     ...side(-1),

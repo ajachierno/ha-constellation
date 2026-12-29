@@ -10,7 +10,7 @@ export const trumpet: Shape = {
   id: 'trumpet',
   label: 'Trumpet',
   family: 'media',
-  keywords: ['trumpet', 'trumpets', 'trumpeter', 'trombone', 'brass band', 'marching band', 'fanfare', 'saxophone'],
+  keywords: ['trumpet', 'trumpets', 'trumpeter', 'trombone', 'brass band', 'marching band', 'fanfare'],
   outline: [
     { line: flare.map(([x, y]): XY => [x, TUBE + y]), width: 0.036 },
     { line: flare.map(([x, y]): XY => [x, TUBE - y]), width: 0.036 },

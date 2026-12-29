@@ -44,8 +44,8 @@ describe('the words of the library', () => {
         expect(hear(said.toUpperCase()), word).toEqual(own);
       }
     }
-    // Every word of four hundred shapes, twice, takes a while.
-  }, 120_000);
+    // Every word of a thousand shapes, twice, takes a while.
+  }, 900_000);
 
   it('has none that is itself read as a no, but for "not sure", "don’t know" and "not responding"', () => {
     const noes = SHAPES.flatMap(({ id, keywords, weak = [] }) =>
@@ -79,7 +79,7 @@ describe('the words of the library', () => {
     ['The alarm is armed.', 'siren'],
     ['The hall motion sensor is quiet.', 'motion-sensor'],
     ['The back door is open.', 'door-sensor'],
-    ['The window sensor is fine.', 'door-sensor'],
+    ['The window sensor is fine.', 'window-sensor'],
     ['The back door is locked.', 'lock'],
     ['The smoke alarms are fine.', 'smoke-detector'],
     ['The humidifier is on.', 'humidifier'],
@@ -94,7 +94,7 @@ describe('the words of the library', () => {
     ['The holiday lights are off.', 'bulb'],
     ['The thermostat is at sixty eight.', 'thermometer'],
     ['There is a leak.', 'drop'],
-    ['The driveway camera is on.', 'camera'],
+    ['The driveway camera is on.', 'security-camera'],
     ['It is on the dashboard now.', 'tablet'],
     ['The Zigbee plug is back.', 'zigbee'],
     ['Bluetooth is on.', 'bluetooth'],
@@ -126,7 +126,7 @@ describe('the words of the library', () => {
     ['cart', 'orders', 'cart'],
     ['megaphone', 'announced', 'announcement'],
     ['clapperboard', 'film', 'filming'],
-    ['shield', 'protected', 'firewall'],
+    ['shield', 'protected', 'authenticator'],
     ['printer', 'print', 'printer'],
     ['brain', 'remember', 'noted'],
     ['wrench', 'tools', 'repair'],
@@ -267,12 +267,12 @@ const MEANT: [string, string][] = [
   ['That machine is low on memory.', 'computer'],
   ['The battery usage is normal.', 'battery'],
   ['The battery is at forty percent.', 'battery'],
-  ['Your water usage is high.', 'drop'],
+  ['Your water usage is high.', 'water-meter'],
   ['The usage is about normal.', 'gauge'],
   ['The front door of your home is shut.', 'house'],
   ['The repair is booked.', 'wrench'],
   ['You have three new emails.', 'envelope'],
-  ['There is a message in your inbox.', 'envelope'],
+  ['There is a message in your inbox.', 'inbox'],
   ['The new video is up.', 'play'],
   ['The graph is on the wall.', 'chart'],
   ['The wash completed.', 'check'],

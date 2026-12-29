@@ -4,7 +4,7 @@ export const iceCream: Shape = {
   id: 'ice-cream',
   label: 'Ice cream',
   family: 'good news',
-  keywords: ['ice creams', 'ice cream cone', 'some ice cream', 'the ice cream', 'scoop of ice cream', 'gelato', 'sundae', 'popsicle', 'popsicles'],
+  keywords: ['ice creams', 'ice cream cone', 'some ice cream', 'the ice cream', 'scoop of ice cream', 'gelato', 'sundae'],
   outline: [
     { line: [[0.25, 0.49], [0.5, 0.03], [0.75, 0.49]], width: 0.045 },
     // The waffle of the cone.

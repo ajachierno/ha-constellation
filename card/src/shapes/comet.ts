@@ -12,7 +12,7 @@ export const comet: Shape = {
   id: 'comet',
   label: 'Comet',
   family: 'data',
-  keywords: ['comet', 'comets', 'meteor', 'meteors', 'meteor shower', 'asteroid', 'asteroids'],
+  keywords: ['comet', 'comets', 'meteor shower'],
   outline: [
     { arc: [...HEAD, 0.2, 0, 360], width: 0.048 },
     { fill: disc(...HEAD, 0.09) },

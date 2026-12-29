@@ -19,7 +19,7 @@ export const bandage: Shape = {
   id: 'bandage',
   label: 'Bandage',
   family: 'home',
-  keywords: ['bandage', 'bandages', 'band-aid', 'band-aids', 'first aid', 'first aid kit', 'injury', 'injured'],
+  keywords: ['bandage', 'bandages', 'band-aid', 'band-aids', 'first aid kit', 'injury', 'injured'],
   outline: [
     { line: [...strip, strip[0]!], width: 0.045 },
     // The pad.

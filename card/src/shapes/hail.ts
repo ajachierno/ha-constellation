@@ -12,7 +12,7 @@ export const hail: Shape = {
   id: 'hail',
   label: 'Hail',
   family: 'weather',
-  keywords: ['hail', 'hailing', 'hailstorm', 'hailstones', 'sleet', 'freezing rain', 'wintry mix'],
+  keywords: ['hail', 'hailing', 'hailstorm', 'hailstones', 'freezing rain', 'wintry mix'],
   outline: [...cloudOutline(0.07), ...stones],
   motion: { kind: 'fall', parts: ['stone1', 'stone5', 'stone2', 'stone4', 'stone3'], seconds: 1.8, distance: 0.09 },
 };

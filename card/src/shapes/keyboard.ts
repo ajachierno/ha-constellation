@@ -14,7 +14,7 @@ export const keyboard: Shape = {
   id: 'keyboard',
   label: 'Keyboard',
   family: 'data',
-  keywords: ['keyboard', 'keyboards', 'keypad', 'typing', 'typed'],
+  keywords: ['keyboard', 'keyboards', 'typing', 'typed'],
   weak: ['type'],
   outline: [
     { line: rounded(0.04, 0.2, 0.96, 0.78, 0.07), width: 0.042 },

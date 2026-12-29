@@ -10,7 +10,7 @@ export const raincloud: Shape = {
   id: 'raincloud',
   label: 'Rain cloud',
   family: 'weather',
-  keywords: ['rain', 'raining', 'storm', 'thunderstorm'],
+  keywords: ['rain', 'raining', 'storm'],
   weak: ['wet', 'cloudy'],
   outline: [...cloudOutline(), ...drops],
   motion: { kind: 'fall', parts: ['drop1', 'drop3', 'drop2', 'drop4'], seconds: 1.9, distance: 0.15 },

@@ -5,7 +5,7 @@ export const wineGlass: Shape = {
   id: 'wine-glass',
   label: 'Wine glass',
   family: 'good news',
-  keywords: ['wine', 'wines', 'wine glass', 'glass of wine', 'bottle of wine', 'red wine', 'white wine', 'champagne', 'prosecco'],
+  keywords: ['wine', 'wines', 'wine glass', 'glass of wine', 'bottle of wine', 'red wine', 'white wine', 'prosecco'],
   outline: [
     { arc: [0.5, 0.92, 0.2, 0, 360], ry: 0.035, width: 0.028 },
     ...mirrored([[0.3, 0.92], [0.265, 0.81], [0.25, 0.69]], { width: 0.042 }),

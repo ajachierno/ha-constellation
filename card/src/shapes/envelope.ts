@@ -4,7 +4,7 @@ export const envelope: Shape = {
   id: 'envelope',
   label: 'Envelope',
   family: 'mail',
-  keywords: ['email', 'emails', 'inbox', 'mail'],
+  keywords: ['email', 'emails', 'mail'],
   weak: ['message'],
   outline: [
     { line: [[0.01, 0.8], [0.01, 0.2], [0.99, 0.2], [0.99, 0.8], [0.01, 0.8]], width: 0.035 },

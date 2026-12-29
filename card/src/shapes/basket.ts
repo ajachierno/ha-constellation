@@ -5,7 +5,7 @@ export const basket: Shape = {
   id: 'basket',
   label: 'Basket',
   family: 'home',
-  keywords: ['basket', 'baskets', 'laundry basket', 'hamper', 'picnic', 'picnics', 'groceries', 'grocery', 'farmers market'],
+  keywords: ['basket', 'baskets', 'hamper', 'picnic', 'picnics', 'groceries', 'grocery', 'farmers market'],
   outline: [
     { arc: [0.5, 0.55, 0.36, 0, 180], ry: 0.41, width: 0.045 },
     { line: rounded(0.03, 0.45, 0.97, 0.56, 0.04), width: 0.042 },

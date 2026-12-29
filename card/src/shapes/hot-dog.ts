@@ -14,7 +14,7 @@ export const hotDog: Shape = {
   id: 'hot-dog',
   label: 'Hot dog',
   family: 'home',
-  keywords: ['hot dog', 'hot dogs', 'sausage', 'sausages'],
+  keywords: ['hot dog', 'hot dogs'],
   outline: [
     { line: tilted(rounded(0.0, 0.405, 1, 0.595, 0.094)), width: 0.042 },
     { line: tilted(mustard), width: 0.034, weight: 1.2 },

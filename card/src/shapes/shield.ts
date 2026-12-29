@@ -18,7 +18,7 @@ export const shield: Shape = {
   id: 'shield',
   label: 'Shield',
   family: 'tools',
-  keywords: ['vpn', 'two-factor', '2fa', 'authenticator', 'firewall'],
+  keywords: ['two-factor', '2fa', 'authenticator'],
   weak: ['protected'],
   outline: [
     ...mirrored([[0.5, 0.97], [0.4, 0.9], [0.27, 0.86], [0.1, 0.85], [0.1, 0.52], [0.14, 0.36], [0.23, 0.22], [0.35, 0.11], [0.5, 0.03]], { width: 0.055, part: 'shield' }),

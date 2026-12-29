@@ -11,7 +11,7 @@ export const flower: Shape = {
   id: 'flower',
   label: 'Flower',
   family: 'home',
-  keywords: ['flower', 'flowers', 'bouquet', 'roses', 'tulips', 'in bloom', 'pollen'],
+  keywords: ['flower', 'flowers', 'in bloom'],
   weak: ['spring', 'bloom'],
   outline: [
     ...petals,

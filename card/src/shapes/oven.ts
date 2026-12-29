@@ -13,7 +13,7 @@ export const oven: Shape = {
   label: 'Oven',
   family: 'home',
   keywords: ['oven', 'ovens', 'preheat', 'preheated', 'preheating', 'bake', 'baking', 'roasting'],
-  except: ['baking soda', 'baking powder', 'oven mitt', 'oven mitts'],
+  except: ['baking soda', 'baking powder'],
   outline: [
     { line: rounded(0.06, 0.05, 0.94, 0.95, 0.05), width: 0.045 },
     // The knobs, either side of the clock.

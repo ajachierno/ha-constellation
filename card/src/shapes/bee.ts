@@ -20,7 +20,7 @@ export const bee: Shape = {
   id: 'bee',
   label: 'Bee',
   family: 'home',
-  keywords: ['bee', 'bees', 'beehive', 'bumblebee', 'honey bee', 'honey bees', 'wasp', 'wasps'],
+  keywords: ['bee', 'bees', 'bumblebee', 'honey bee', 'honey bees', 'wasp', 'wasps'],
   outline: [
     // From above, head up.
     { arc: [0.5, 0.4, 0.17, 0, 360], ry: 0.27, width: 0.042 },

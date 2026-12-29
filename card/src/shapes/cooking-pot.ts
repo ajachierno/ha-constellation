@@ -10,7 +10,7 @@ export const cookingPot: Shape = {
   id: 'cooking-pot',
   label: 'Cooking pot',
   family: 'home',
-  keywords: ['cooking', 'recipe', 'recipes', 'simmer', 'simmering', 'boil', 'boiling', 'soup', 'stew', 'slow cooker'],
+  keywords: ['cooking', 'recipe', 'recipes', 'simmer', 'simmering', 'boil', 'boiling', 'stew'],
   weak: ['cook', 'pot'],
   outline: [
     { line: [[0.17, 0.49], [0.17, 0.16], [0.19, 0.1], [0.25, 0.06], [0.75, 0.06], [0.81, 0.1], [0.83, 0.16], [0.83, 0.49]], width: 0.045 },

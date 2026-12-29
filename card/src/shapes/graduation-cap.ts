@@ -5,7 +5,7 @@ export const graduationCap: Shape = {
   id: 'graduation-cap',
   label: 'Graduation cap',
   family: 'good news',
-  keywords: ['graduation', 'graduate', 'graduated', 'graduation cap', 'diploma', 'college', 'university'],
+  keywords: ['graduation', 'graduate', 'graduated', 'graduation cap', 'college', 'university'],
   outline: [
     // The board, seen from a little above.
     { line: [[0.5, 0.88], [0.96, 0.67], [0.5, 0.46], [0.04, 0.67], [0.5, 0.88]], width: 0.045, weight: 1.3 },

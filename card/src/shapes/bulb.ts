@@ -5,7 +5,7 @@ export const bulb: Shape = {
   label: 'Light bulb',
   family: 'home',
   keywords: [
-    ...['lights', 'light bulb', 'lamp', 'lamps'],
+    ...['lights', 'light bulb'],
     // Longer than the words for a gift, so these are the lights and not the day.
     ...['christmas lights', 'holiday lights'],
     // What is said of one after a command.

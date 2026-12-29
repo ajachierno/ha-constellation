@@ -5,7 +5,7 @@ export const lock: Shape = {
   id: 'lock',
   label: 'Padlock',
   family: 'home',
-  keywords: ['lock', 'locked', 'unlock', 'password', 'sign-in', 'security'],
+  keywords: ['lock', 'locked', 'unlock', 'sign-in', 'security'],
   weak: ['secure'],
   except: ['lock in', 'lock it in', 'lock that in', 'locked in', 'security of'],
   outline: [

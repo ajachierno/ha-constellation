@@ -17,7 +17,7 @@ from tests.fake_openrouter import search_reply
 
 pytestmark = pytest.mark.usefixtures("integration", "hass_storage")
 
-KEY = "sk-or-test-key"
+KEY = "test-key-not-a-real-one"
 QUESTION = "who won the race on Sunday"
 
 

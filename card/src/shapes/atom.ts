@@ -17,7 +17,7 @@ export const atom: Shape = {
   id: 'atom',
   label: 'Atom',
   family: 'data',
-  keywords: ['atom', 'atoms', 'nuclear', 'physics', 'molecule', 'molecules', 'electrons', 'quantum'],
+  keywords: ['atom', 'atoms', 'physics', 'electrons', 'quantum'],
   outline: [...orbits, { fill: disc(...MIDDLE, 0.07), weight: 1.8 }],
   motion: { kind: 'hands', pivot: MIDDLE, turns: { orbits: 9 } },
 };

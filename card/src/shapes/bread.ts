@@ -4,7 +4,7 @@ export const bread: Shape = {
   id: 'bread',
   label: 'Bread',
   family: 'home',
-  keywords: ['bread', 'loaf', 'loaf of bread', 'toast', 'toaster', 'sandwich', 'sandwiches', 'bakery'],
+  keywords: ['bread', 'loaf', 'loaf of bread', 'toast', 'bakery'],
   outline: [
     // The cut face, then the loaf behind it with the scores in its crust.
     { line: [[0.12, 0.15], [0.49, 0.15], [0.49, 0.47], [0.55, 0.54], [0.57, 0.63], [0.54, 0.72], [0.47, 0.79], [0.38, 0.82], [0.23, 0.82], [0.14, 0.79], [0.07, 0.72], [0.04, 0.63], [0.06, 0.54], [0.12, 0.47], [0.12, 0.15]], width: 0.045 },

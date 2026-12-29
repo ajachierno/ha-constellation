@@ -5,7 +5,7 @@ export const bed: Shape = {
   id: 'bed',
   label: 'Bed',
   family: 'home',
-  keywords: ['in bed', 'your bed', 'make the bed', 'bed is', 'go to bed', 'mattress', 'duvet', 'pillow', 'pillows'],
+  keywords: ['in bed', 'your bed', 'make the bed', 'bed is', 'go to bed', 'mattress', 'duvet'],
   weak: ['bed', 'beds', 'bedroom', 'bedrooms'],
   // From the foot of it.
   outline: [

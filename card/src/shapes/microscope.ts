@@ -5,7 +5,7 @@ export const microscope: Shape = {
   id: 'microscope',
   label: 'Microscope',
   family: 'data',
-  keywords: ['microscope', 'microscopes', 'bacteria', 'germs', 'virus', 'viruses', 'biology', 'lab results', 'lab test'],
+  keywords: ['microscope', 'microscopes', 'bacteria', 'germs', 'biology', 'lab results', 'lab test'],
   outline: [
     { line: [[0.16, 0.05], [0.86, 0.05]], width: 0.05 },
     // The arm, from the tube round to the foot.

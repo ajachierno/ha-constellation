@@ -6,7 +6,7 @@ export const toilet: Shape = {
   label: 'Toilet',
   family: 'home',
   keywords: ['toilet', 'toilets', 'toilet seat', 'flush', 'flushed', 'flushing', 'restroom'],
-  except: ['toilet paper'],
+  except: [],
   // From the side.
   outline: [
     // The tank and its lid.

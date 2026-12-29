@@ -9,7 +9,7 @@ export const motionSensor: Shape = {
   id: 'motion-sensor',
   label: 'Motion sensor',
   family: 'home',
-  keywords: ['motion sensor', 'motion sensors', 'motion detected', 'presence sensor', 'presence sensors', 'occupancy sensor', 'occupancy sensors'],
+  keywords: ['motion sensor', 'motion sensors', 'motion detected', 'occupancy sensor', 'occupancy sensors'],
   weak: ['presence', 'occupancy'],
   outline: [
     { line: rounded(0.03, 0.72, 0.25, 0.97, 0.05), width: 0.035 },

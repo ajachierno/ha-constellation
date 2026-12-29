@@ -14,7 +14,7 @@ export const handshake: Shape = {
   id: 'handshake',
   label: 'Handshake',
   family: 'money',
-  keywords: ['deal', 'agreed', 'approved', 'signed', 'contract'],
+  keywords: ['deal', 'agreed', 'approved', 'signed'],
   weak: ['agreement'],
   except: ['a great deal', 'a good deal of', 'deal with', 'big deal', 'signed in', 'signed out', 'signed up', 'signed into'],
   outline: [

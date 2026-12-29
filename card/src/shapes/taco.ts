@@ -14,7 +14,7 @@ export const taco: Shape = {
   id: 'taco',
   label: 'Taco',
   family: 'home',
-  keywords: ['taco', 'tacos', 'taco night', 'taco tuesday', 'burrito', 'burritos'],
+  keywords: ['taco', 'tacos', 'taco night', 'taco tuesday'],
   outline: [
     { arc: [...FOLD, 0.41, 0, 180], width: 0.045 },
     { line: [[0.09, 0.25], [0.1, 0.21], [0.14, 0.19], [0.86, 0.19], [0.9, 0.21], [0.91, 0.25]], width: 0.045 },

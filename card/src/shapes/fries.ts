@@ -13,7 +13,7 @@ export const fries: Shape = {
   id: 'fries',
   label: 'Fries',
   family: 'home',
-  keywords: ['fries', 'french fries', 'fast food', 'takeout', 'air fryer'],
+  keywords: ['fries', 'french fries', 'fast food', 'takeout'],
   outline: [
     // The carton, scooped out at the front.
     { line: [[0.13, 0.56], [0.23, 0.05], [0.77, 0.05], [0.87, 0.56], [0.77, 0.49], [0.64, 0.445], [0.5, 0.43], [0.36, 0.445], [0.23, 0.49], [0.13, 0.56]], width: 0.045 },

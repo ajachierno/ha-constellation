@@ -22,7 +22,7 @@ export const planet: Shape = {
   id: 'planet',
   label: 'Planet',
   family: 'data',
-  keywords: ['planet', 'planets', 'saturn', 'jupiter', 'solar system', 'outer space', 'astronomy', 'venus'],
+  keywords: ['planet', 'planets', 'saturn', 'jupiter', 'outer space', 'astronomy', 'venus'],
   outline: [
     { arc: [0.5, 0.5, BALL, 0, 360], width: 0.046 },
     loop(0.49, 0.042),

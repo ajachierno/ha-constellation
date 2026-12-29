@@ -5,7 +5,7 @@ export const shirt: Shape = {
   id: 'shirt',
   label: 'Shirt',
   family: 'home',
-  keywords: ['shirt', 'shirts', 't-shirt', 't-shirts', 'clothes', 'clothing', 'outfit', 'what to wear', 'wardrobe'],
+  keywords: ['shirt', 'shirts', 't-shirt', 't-shirts', 'clothes', 'clothing', 'outfit', 'what to wear'],
   weak: ['wear'],
   outline: [
     // From the collar out over the shoulder, round the sleeve and down the side.

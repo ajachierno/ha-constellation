@@ -10,7 +10,7 @@ export const christmasTree: Shape = {
   id: 'christmas-tree',
   label: 'Christmas tree',
   family: 'home',
-  keywords: ['christmas tree', 'christmas trees', 'tree lights', 'the tree is on', 'the tree is off', 'christmas eve', 'ornaments'],
+  keywords: ['christmas tree', 'christmas trees', 'tree lights', 'the tree is on', 'the tree is off', 'christmas eve'],
   outline: [
     ...mirrored([[0.5, 0.81], [0.33, 0.58], [0.41, 0.58], [0.21, 0.36], [0.31, 0.36], [0.09, 0.13], [0.5, 0.13]], { width: 0.045 }),
     { line: [[0.42, 0.13], [0.42, 0.03], [0.58, 0.03], [0.58, 0.13]], width: 0.04 },

@@ -4,7 +4,7 @@ export const banana: Shape = {
   id: 'banana',
   label: 'Banana',
   family: 'home',
-  keywords: ['banana', 'bananas', 'banana bread', 'smoothie', 'smoothies'],
+  keywords: ['banana', 'bananas', 'banana bread'],
   outline: [
     {
       line: [

@@ -11,7 +11,7 @@ export const airConditioner: Shape = {
   id: 'air-conditioner',
   label: 'Air conditioner',
   family: 'home',
-  keywords: ['air conditioner', 'air conditioners', 'air conditioning', 'ac unit', 'mini split', 'hvac', 'the ac', 'heat pump'],
+  keywords: ['air conditioner', 'air conditioners', 'air conditioning', 'ac unit', 'mini split', 'hvac', 'the ac'],
   weak: ['ac'],
   outline: [
     { line: rounded(0.03, 0.52, 0.97, 0.92, 0.07), width: 0.045 },

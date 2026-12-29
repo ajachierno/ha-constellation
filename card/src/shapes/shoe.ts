@@ -9,7 +9,7 @@ export const shoe: Shape = {
   id: 'shoe',
   label: 'Shoe',
   family: 'home',
-  keywords: ['shoe', 'shoes', 'sneakers', 'running shoes', 'boots', 'your steps', 'steps today'],
+  keywords: ['shoe', 'shoes', 'sneakers', 'running shoes', 'your steps', 'steps today'],
   outline: [
     { line: rounded(0.03, 0.17, 0.97, 0.3, 0.06), width: 0.04 },
     // From the heel over the opening and the tongue, down to the toe.

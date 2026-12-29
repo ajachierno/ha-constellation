@@ -8,7 +8,7 @@ export const flask: Shape = {
   id: 'flask',
   label: 'Flask',
   family: 'data',
-  keywords: ['chemistry', 'chemical', 'chemicals', 'science', 'experiment', 'experiments', 'laboratory', 'beaker'],
+  keywords: ['chemistry', 'chemical', 'chemicals', 'science', 'experiment', 'experiments', 'laboratory'],
   outline: [
     { line: [[0.32, 0.95], [0.68, 0.95]], width: 0.05 },
     {

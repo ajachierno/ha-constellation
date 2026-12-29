@@ -20,7 +20,7 @@ export const bird: Shape = {
   id: 'bird',
   label: 'Bird',
   family: 'home',
-  keywords: ['bird', 'birds', 'bird feeder', 'birdhouse', 'parrot', 'parakeet'],
+  keywords: ['bird', 'birds', 'birdhouse', 'parakeet'],
   outline: [
     { line: smooth([[0.83, 0.77], [0.74, 0.88], [0.6, 0.87], [0.5, 0.75], [0.38, 0.62], [0.22, 0.52], [0.03, 0.46]]), width: 0.042 },
     { line: [[0.03, 0.46], [0.06, 0.34], [0.24, 0.38]], width: 0.042 },

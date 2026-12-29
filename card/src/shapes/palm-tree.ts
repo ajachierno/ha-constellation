@@ -17,8 +17,8 @@ export const palmTree: Shape = {
   id: 'palm-tree',
   label: 'Palm tree',
   family: 'travel',
-  keywords: ['palm tree', 'palm trees', 'tropical', 'hawaii', 'vacation', 'coconut', 'coconuts'],
-  weak: ['palm', 'island'],
+  keywords: ['palm tree', 'palm trees', 'tropical', 'hawaii', 'vacation'],
+  weak: ['palm'],
   except: ['kitchen island', 'island lights', 'island light'],
   outline: [
     frond([0.3, 0.92], [0.05, 0.6], [0.3, 0.74]),

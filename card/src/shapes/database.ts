@@ -12,7 +12,7 @@ export const database: Shape = {
   id: 'database',
   label: 'Database',
   family: 'data',
-  keywords: ['database', 'databases', 'recorder', 'hard drives', 'disk space', 'storage space'],
+  keywords: ['database', 'databases', 'recorder', 'disk space', 'storage space'],
   weak: ['storage'],
   outline: [
     { arc: [0.5, 0.83, 0.36, 0, 360], ry: 0.13, width: 0.042 },

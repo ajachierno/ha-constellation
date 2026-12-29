@@ -17,7 +17,7 @@ export const pill: Shape = {
   id: 'pill',
   label: 'Pill',
   family: 'home',
-  keywords: ['pill', 'pills', 'medication', 'medications', 'medicine', 'prescription', 'prescriptions', 'vitamins', 'pharmacy'],
+  keywords: ['pill', 'pills', 'medication', 'medications', 'medicine', 'prescription', 'prescriptions', 'pharmacy'],
   weak: ['dose'],
   outline: [
     { line: half(LOW, TURN + 180), width: 0.045 },

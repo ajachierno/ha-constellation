@@ -10,7 +10,7 @@ export const pool: Shape = {
   id: 'pool',
   label: 'Swimming pool',
   family: 'home',
-  keywords: ['swimming pool', 'swimming pools', 'the pool', 'your pool', 'pool pump', 'pool heater', 'pool temperature'],
+  keywords: ['swimming pool', 'swimming pools', 'the pool', 'your pool', 'pool heater', 'pool temperature'],
   weak: ['pool'],
   except: ['the pool table'],
   // The ladder down into the water.

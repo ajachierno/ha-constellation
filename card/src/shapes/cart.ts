@@ -23,7 +23,7 @@ export const cart: Shape = {
   id: 'cart',
   label: 'Shopping cart',
   family: 'money',
-  keywords: ['cart', 'shopping list'],
+  keywords: ['cart'],
   weak: ['orders', 'ordered'],
   outline: [
     // The handle, down the back of the basket and along under it.

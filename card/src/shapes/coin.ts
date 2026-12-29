@@ -4,7 +4,7 @@ export const coin: Shape = {
   id: 'coin',
   label: 'Coin',
   family: 'money',
-  keywords: ['coin', 'coins', 'cash', 'money', 'dollar', 'dollars'],
+  keywords: ['coin', 'coins', 'money', 'dollar', 'dollars'],
   weak: ['cents', 'cost', 'costs'],
   outline: [
     { arc: [0.5, 0.5, 0.45, 0, 360], width: 0.05 },

@@ -16,7 +16,7 @@ export const car: Shape = {
   family: 'travel',
   keywords: ['car', 'traffic jam', 'commute'],
   weak: ['drive', 'driving', 'road'],
-  except: ['c drive', 'd drive', 'hard drive', 'drive letter', 'flash drive', 'down the road'],
+  except: ['c drive', 'd drive', 'drive letter', 'flash drive', 'down the road'],
   outline: [
     { line: [[0.11, 0.3], [0.02, 0.32], [0.02, 0.48], [0.17, 0.54], [0.32, 0.76], [0.66, 0.76], [0.82, 0.54], [0.98, 0.48], [0.98, 0.32], [0.89, 0.3]], width: 0.04 },
     { line: [[0.39, 0.3], [0.61, 0.3]], width: 0.04 },

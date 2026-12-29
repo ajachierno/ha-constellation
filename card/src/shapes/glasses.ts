@@ -5,7 +5,7 @@ export const glasses: Shape = {
   id: 'glasses',
   label: 'Glasses',
   family: 'home',
-  keywords: ['sunglasses', 'reading glasses', 'eyeglasses', 'your glasses', 'my glasses'],
+  keywords: ['reading glasses', 'eyeglasses', 'your glasses', 'my glasses'],
   outline: [
     { arc: [0.27, 0.38, 0.19, 0, 360], width: 0.055 },
     { arc: [0.73, 0.38, 0.19, 0, 360], width: 0.055 },

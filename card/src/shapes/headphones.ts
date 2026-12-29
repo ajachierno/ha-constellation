@@ -5,7 +5,7 @@ export const headphones: Shape = {
   id: 'headphones',
   label: 'Headphones',
   family: 'media',
-  keywords: ['headphones', 'headphone', 'headset', 'headsets', 'earbuds', 'earphones', 'airpods', 'noise cancelling'],
+  keywords: ['headphones', 'headphone', 'headset', 'headsets', 'earphones', 'airpods', 'noise cancelling'],
   outline: [
     { arc: [0.5, 0.5, 0.41, 0, 180], width: 0.055, weight: 1.2 },
     { arc: [0.5, 0.5, 0.33, 25, 155], width: 0.022 },

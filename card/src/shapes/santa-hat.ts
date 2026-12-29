@@ -5,7 +5,7 @@ export const santaHat: Shape = {
   id: 'santa-hat',
   label: 'Santa hat',
   family: 'good news',
-  keywords: ['santa', 'santa claus', 'santa hat', 'father christmas', 'north pole', 'ho ho ho', 'reindeer'],
+  keywords: ['santa', 'santa claus', 'santa hat', 'father christmas', 'north pole', 'ho ho ho'],
   outline: [
     { line: rounded(0.04, 0.09, 0.78, 0.28, 0.09), width: 0.045 },
     // Up the side and over to where the end hangs down.

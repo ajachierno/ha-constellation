@@ -12,7 +12,7 @@ export const doorSensor: Shape = {
   id: 'door-sensor',
   label: 'Door sensor',
   family: 'home',
-  keywords: ['door sensor', 'door sensors', 'window sensor', 'window sensors', 'contact sensor', 'contact sensors', 'door is open', 'door is closed', 'door opened'],
+  keywords: ['door sensor', 'door sensors', 'contact sensor', 'contact sensors', 'door is open', 'door is closed', 'door opened'],
   outline: [
     { line: [[0.11, 0.03], [0.11, 0.96], [0.73, 0.96], [0.73, 0.03]], width: 0.05 },
     // The door, hinged on the left, whose far edge is further off and so shorter.

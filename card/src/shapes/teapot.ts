@@ -4,7 +4,7 @@ export const teapot: Shape = {
   id: 'teapot',
   label: 'Teapot',
   family: 'home',
-  keywords: ['tea', 'cup of tea', 'teapot', 'kettle', 'iced tea', 'green tea'],
+  keywords: ['tea', 'cup of tea', 'teapot', 'iced tea', 'green tea'],
   outline: [
     // The body, open where the lid sits, and its foot.
     { arc: [0.52, 0.4, 0.29, 118, 422], ry: 0.27, width: 0.045 },

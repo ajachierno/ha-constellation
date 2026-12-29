@@ -17,7 +17,7 @@ export const seedling: Shape = {
   id: 'seedling',
   label: 'Seedling',
   family: 'home',
-  keywords: ['seedling', 'seedlings', 'plants', 'houseplant', 'houseplants', 'garden', 'gardening', 'sprout', 'soil moisture', 'seeds'],
+  keywords: ['seedling', 'seedlings', 'plants', 'garden', 'gardening', 'sprout', 'soil moisture', 'seeds'],
   weak: ['plant', 'soil'],
   outline: [
     ...leaf([0.95, 0.93], [[0.48, 0.78], [0.74, 0.87]], [[0.92, 0.6], [0.82, 0.46]], [0.76, 0.74]),

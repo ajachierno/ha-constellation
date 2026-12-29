@@ -14,7 +14,7 @@ export const truck: Shape = {
   id: 'truck',
   label: 'Truck',
   family: 'travel',
-  keywords: ['truck', 'trucks', 'pickup truck', 'delivery truck', 'moving truck', 'garbage truck', 'delivery van'],
+  keywords: ['truck', 'trucks', 'delivery truck', 'moving truck', 'delivery van'],
   outline: [
     { line: [[0.02, 0.36], [0.02, 0.84], [0.6, 0.84], [0.6, 0.36], [0.02, 0.36]], width: 0.042 },
     { line: [[0.6, 0.36], [0.98, 0.36], [0.98, 0.52], [0.92, 0.56], [0.84, 0.72], [0.66, 0.72], [0.66, 0.36]], width: 0.04 },

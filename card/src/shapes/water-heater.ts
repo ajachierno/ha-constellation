@@ -5,7 +5,7 @@ export const waterHeater: Shape = {
   id: 'water-heater',
   label: 'Water heater',
   family: 'home',
-  keywords: ['water heater', 'water heaters', 'hot water', 'hot water tank', 'boiler', 'tankless heater'],
+  keywords: ['water heater', 'water heaters', 'hot water', 'hot water tank', 'tankless heater'],
   outline: [
     { line: rounded(0.25, 0.09, 0.75, 0.86, 0.1), width: 0.045 },
     { line: [[0.25, 0.72], [0.75, 0.72]], width: 0.025 },

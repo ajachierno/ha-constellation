@@ -14,7 +14,7 @@ export const bus: Shape = {
   id: 'bus',
   label: 'Bus',
   family: 'travel',
-  keywords: ['bus', 'buses', 'school bus', 'bus stop', 'public transit', 'public transport'],
+  keywords: ['bus', 'buses', 'public transit', 'public transport'],
   outline: [
     { line: [[0.11, 0.24], [0.02, 0.24], [0.02, 0.78], [0.07, 0.84], [0.93, 0.84], [0.98, 0.78], [0.98, 0.24], [0.83, 0.24]], width: 0.042 },
     { line: [[0.37, 0.24], [0.57, 0.24]], width: 0.042 },

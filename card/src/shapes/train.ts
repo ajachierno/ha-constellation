@@ -15,7 +15,7 @@ export const train: Shape = {
   id: 'train',
   label: 'Train',
   family: 'travel',
-  keywords: ['train', 'trains', 'railway', 'railroad', 'train station', 'subway', 'locomotive'],
+  keywords: ['train', 'trains', 'railway', 'railroad', 'train station', 'locomotive'],
   except: ['train of thought', 'train for', 'train your', 'to train'],
   // A steam engine, which nobody takes for a bus.
   outline: [

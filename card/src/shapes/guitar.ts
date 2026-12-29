@@ -29,7 +29,7 @@ export const guitar: Shape = {
   id: 'guitar',
   label: 'Guitar',
   family: 'media',
-  keywords: ['guitar', 'guitars', 'guitar lesson', 'guitar lessons', 'guitarist', 'ukulele', 'rock music', 'country music'],
+  keywords: ['guitar', 'guitars', 'guitar lesson', 'guitar lessons', 'guitarist', 'rock music', 'country music'],
   outline: [
     side(1),
     side(-1),

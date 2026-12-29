@@ -5,7 +5,7 @@ export const spider: Shape = {
   id: 'spider',
   label: 'Spider',
   family: 'home',
-  keywords: ['spider', 'spiders', 'spider web', 'spider webs', 'cobweb', 'cobwebs', 'tarantula'],
+  keywords: ['spider', 'spiders', 'spider web', 'spider webs', 'tarantula'],
   outline: [
     // Head down on its thread.
     { line: [[0.5, 0.99], [0.5, 0.7]], width: 0.018 },

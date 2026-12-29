@@ -5,7 +5,7 @@ export const pineTree: Shape = {
   id: 'pine-tree',
   label: 'Pine tree',
   family: 'home',
-  keywords: ['pine tree', 'pine trees', 'evergreen', 'evergreens', 'forest', 'the woods'],
+  keywords: ['pine tree', 'pine trees', 'evergreen', 'evergreens', 'the woods'],
   outline: [
     // Three tiers, each wider than the one above.
     ...mirrored(

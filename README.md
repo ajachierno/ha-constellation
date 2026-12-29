@@ -12,7 +12,7 @@ This project is not made or endorsed by Home Assistant or OpenRouter.
 
 ![The card during a call: its points form a sun, a dishwasher, a dog, a slice of pizza and a padlock as the voice speaks of each](docs/demo.gif)
 
-The clip has no sound. It is the card itself, playing a reply written for the recording, so that it shows a few of the 401 shapes one after another. No call was made for it.
+The clip has no sound. It is the card itself, playing a reply written for the recording, so that it shows a few of the 1,026 shapes one after another. No call was made for it.
 
 These pictures were taken during real calls on a real Home Assistant, in Edge on a desktop computer. The question was a recording played as the microphone.
 
@@ -90,7 +90,7 @@ size: large
 | `title` | Any text | No title |
 | `accent` | Colour of the sphere: `[255, 152, 0]`, or any CSS colour | Your theme's primary colour |
 | `size` | `small`, `medium`, `large` | `medium` |
-| `shapes` | `true`, `false`. There are 401 shapes | `true` |
+| `shapes` | `true`, `false`. There are 1,026 shapes | `true` |
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
 
 The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.

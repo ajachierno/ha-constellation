@@ -4,7 +4,7 @@ export const key: Shape = {
   id: 'key',
   label: 'Key',
   family: 'tools',
-  keywords: ['house key', 'spare key', 'car key', 'car keys'],
+  keywords: ['house key', 'spare key'],
   weak: ['key', 'keys'],
   outline: [
     { arc: [0.24, 0.52, 0.2, 0, 360], width: 0.055 },

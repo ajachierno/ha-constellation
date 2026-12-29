@@ -15,7 +15,7 @@ export const smokeDetector: Shape = {
   id: 'smoke-detector',
   label: 'Smoke detector',
   family: 'home',
-  keywords: ['smoke detector', 'smoke detectors', 'smoke alarm', 'smoke alarms', 'carbon monoxide', 'carbon monoxide alarm'],
+  keywords: ['smoke detector', 'smoke detectors', 'smoke alarm', 'smoke alarms', 'carbon monoxide alarm'],
   weak: ['smoke'],
   outline: [
     // On the ceiling, from the side: its base, and the round body hanging under it.

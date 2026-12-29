@@ -14,7 +14,7 @@ export const donut: Shape = {
   id: 'donut',
   label: 'Donut',
   family: 'home',
-  keywords: ['donut', 'donuts', 'doughnut', 'doughnuts', 'bagel', 'bagels'],
+  keywords: ['donut', 'donuts', 'doughnut', 'doughnuts'],
   outline: [
     { arc: [...MIDDLE, 0.44, 0, 360], width: 0.045 },
     { arc: [...MIDDLE, 0.14, 0, 360], width: 0.042 },

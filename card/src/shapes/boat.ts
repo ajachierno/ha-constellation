@@ -11,7 +11,7 @@ export const boat: Shape = {
   id: 'boat',
   label: 'Boat',
   family: 'travel',
-  keywords: ['boat', 'boats', 'cruise ship', 'ferry', 'yacht', 'motorboat', 'boating'],
+  keywords: ['boat', 'boats', 'yacht', 'motorboat', 'boating'],
   // "It will ship tomorrow" has nothing to do with the sea.
   weak: ['ship', 'ships', 'cruise'],
   outline: [
