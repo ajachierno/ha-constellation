@@ -8,11 +8,12 @@ vi.mock('../src/mic-url', () => ({ micWorkletUrl: () => 'blob:worklet' }));
 
 type Told = {
   canvas: HTMLCanvasElement;
-  options: { accent: RGB; reducedMotion: boolean; shapes: boolean };
+  options: { accent: RGB; reducedMotion: boolean; shapes: boolean; map?: unknown };
   looks: Look[];
   shapes: (string | null)[];
   sizes: [number, number][];
   accents: RGB[];
+  maps: unknown[];
   meters: unknown;
   disposed: number;
 };
@@ -24,7 +25,7 @@ vi.mock('../src/core', async (load) => {
   const core = await load<typeof import('../src/core')>();
   const createOrb: typeof core.createOrb = (canvas, options) => {
     if (realOrb) return core.createOrb(canvas, options);
-    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], meters: null, disposed: 0 };
+    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], maps: [], meters: null, disposed: 0 };
     orbs.push(told);
     return {
       setLook: (look) => {
@@ -34,6 +35,7 @@ vi.mock('../src/core', async (load) => {
       setMeters: (meters) => void (told.meters = meters),
       showShape: (id) => void told.shapes.push(id),
       setAccent: (accent) => void told.accents.push(accent),
+      setMap: (map) => void told.maps.push(map),
       resize: (width, height) => void told.sizes.push([width, height]),
       dispose: () => void (told.disposed += 1),
     };
@@ -486,6 +488,26 @@ describe('a call', () => {
 });
 
 describe('the sphere', () => {
+  it('is drawn from what the integration says: the home, or points of its own', async () => {
+    const sphere = { devices: [[0, -1, 2]] };
+    hass = makeHass({ configured: true, can_start: true, version: '0.1.0', sphere });
+    const card = await make();
+    await settle();
+    expect(orb().maps).toEqual([sphere]);
+    // A sphere made later starts with it.
+    card.setConfig({ type: 'custom:constellation-card', shapes: false });
+    await settle();
+    expect(orb().options.map).toEqual(sphere);
+  });
+
+  it('keeps its own points when the integration says nothing of it', async () => {
+    const card = await make();
+    await settle();
+    expect(orb().maps).toEqual([]);
+    expect(orb().options.map).toBeNull();
+    expect(card).toBeTruthy();
+  });
+
   const lights = async (config = {}) => {
     const card = await calling(config);
     hass.connection.event({ type: 'words', text: 'The lights are ready. ' });

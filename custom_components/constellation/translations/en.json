@@ -49,7 +49,7 @@
     "step": {
       "init": {
         "title": "Call settings",
-        "description": "Changes apply from the next call. Turning off house control, history, web search or the option for locks, alarms and garage doors, or turning on the limit to administrators, takes effect at once.",
+        "description": "Changes apply from the next call, and the sphere changes when the dashboard is reloaded. Turning off house control, history, web search or the option for locks, alarms and garage doors, or turning on the limit to administrators, takes effect at once.",
         "data": {
           "model": "Model",
           "voice": "Voice",
@@ -58,6 +58,7 @@
           "allow_protected": "Allow locks, alarms and garage doors",
           "history": "Let the voice read the history of your home",
           "web_search": "Let the voice search the web",
+          "sphere": "Sphere",
           "max_call_minutes": "Longest call",
           "silence_seconds": "Hang up on silence",
           "daily_minutes": "Daily limit",
@@ -71,11 +72,21 @@
           "allow_protected": "Turning this on lets the voice operate exposed locks, alarm panels, and garage, gate and door covers, plus scripts, scenes and automations that use them or whose targets cannot be worked out. While it is off, everything on the same device as a lock, alarm panel or garage, gate or door cover is protected too, such as the light on a garage door opener.",
           "history": "When on, the voice can look up what happened in your home and what caused it, up to 10 days back: when the devices you have exposed to Assist changed, and the names of the automations, scripts and people behind each change. Whatever it looks up is sent to OpenRouter and the model's company, like the rest of the call. History shows more than the current state does, such as when a door was opened and when someone was home, so leave this off unless you are comfortable with that leaving your home. Devices you have not exposed are left out. House control has to be on.",
           "web_search": "When on, the voice can look things up on the internet, such as news, facts and opening hours. The words it searches for are sent to OpenRouter and on to OpenAI, which searches the web with them and sends back a short answer. The voice writes those words itself from what is said during the call, so they can hold anything that was said. It is told to keep your home out of them, but that is an instruction and not a guarantee. Each search is billed to your OpenRouter account on top of the call, about 2 US cents when this was written. Leave this off if nothing said in a call should reach a search engine. It works with house control on or off.",
+          "sphere": "What the points of the sphere stand for. With points of its own they stand for nothing. With devices, Home Assistant is the point in the middle, each integration or each room is a hub around it, and every device is a point joined to its hub, or to the device it is reached through, such as a bridge. A larger point has more entities. The card shows about a thousand points, so a very large home shows the devices with the most entities. Shapes form the same way with all three. For this, Home Assistant gives the card on your dashboard a list of numbers with no names in it. Nothing of it is sent outside your network. Reload the dashboard to see a change.",
           "max_call_minutes": "A call ends when it reaches this length.",
           "silence_seconds": "A call ends when you have not spoken and the voice has not replied for this long.",
           "daily_minutes": "Total call minutes per day for the whole house. Set to 0 for no limit.",
           "admin_only": "Anyone allowed to start a call can control everything exposed to Assist, whatever their own permissions, so while this is off every signed-in user can."
         }
+      }
+    }
+  },
+  "selector": {
+    "sphere": {
+      "options": {
+        "random": "Points of its own",
+        "integration": "Your devices, by integration",
+        "room": "Your devices, by room"
       }
     }
   }

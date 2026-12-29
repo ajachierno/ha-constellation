@@ -10,7 +10,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_loaded_integration
 
 from .access import may_call
-from .const import DOMAIN
+from .const import CONF_SPHERE, DOMAIN, SPHERE_RANDOM
+from .devicemap import device_map
 from .session import Call
 
 if TYPE_CHECKING:
@@ -97,11 +98,15 @@ def ws_info(
 ) -> None:
     """Tell the card whether this user can call."""
     entry = _loaded_entry(hass)
+    can_start = entry is not None and may_call(entry, connection.user)
+    sphere = entry.options.get(CONF_SPHERE, SPHERE_RANDOM) if can_start else None
     connection.send_result(
         msg["id"],
         {
             "configured": entry is not None,
-            "can_start": entry is not None and may_call(entry, connection.user),
+            "can_start": can_start,
+            # What the card draws its sphere from. It goes no further than the card.
+            "sphere": device_map(hass, sphere) if sphere else None,
             "version": str(async_get_loaded_integration(hass, DOMAIN).version),
         },
     )

@@ -150,6 +150,79 @@ describe('shapes', () => {
   });
 });
 
+describe('the sphere drawn from the home', () => {
+  const attribute = (name: string) => (group().children[1] as Three.Points).geometry.getAttribute(name) as Three.BufferAttribute;
+  const pointUniform = (name: string) => (group().children[1] as Three.Points<Three.BufferGeometry, Three.ShaderMaterial>).material.uniforms[name]!.value;
+  const home = (devices: number) => ({ devices: Array.from({ length: devices }, (_, i) => [i % 3, -1, 2] as const) });
+  const shownPoints = () => (attribute('shown').array as Float32Array).reduce((sum, value) => sum + value, 0);
+
+  it('goes dark, changes and comes back, and shows only the points that stand for something', () => {
+    run(1000);
+    const random = lines().geometry.index;
+    expect(shownPoints()).toBe(1100);
+    orb.setMap(home(20));
+    // Still the old sphere, on its way out.
+    expect(lines().geometry.index).toBe(random);
+    run(150);
+    expect(uniform('light')).toBeLessThan(0.7);
+    run(1000);
+    expect(uniform('light')).toBeCloseTo(1, 2);
+    expect(shownPoints()).toBe(1 + 3 + 20);
+    expect(lines().geometry.index).not.toBe(random);
+    expect(lines().geometry.drawRange.count).toBe((3 + 20) * 2);
+    expect([...points().array.slice(0, 3)]).toEqual([0, 0, 0]);
+
+    orb.setMap(null);
+    run(1000);
+    expect(shownPoints()).toBe(1100);
+    expect(lines().geometry.index!.array).toBe(random!.array);
+  });
+
+  it.each([1, 2, 5000])('forms a shape from all its points and goes back, with %i devices', (devices) => {
+    orb.setMap(home(devices));
+    run(1000);
+    const sphere = points().array.slice();
+    const sphereLines = lines().geometry.index;
+    expect(pointUniform('formed')).toBe(0);
+    orb.showShape('warning');
+    run(2500);
+    // Every point shows in a shape, at the size it has without a map.
+    expect(pointUniform('formed')).toBeGreaterThan(0.99);
+    expect(lines().geometry.index).not.toBe(sphereLines);
+    expect(points().array.every((value) => Number.isFinite(value))).toBe(true);
+    orb.showShape(null);
+    run(5000);
+    expect(pointUniform('formed')).toBeLessThan(0.01);
+    expect(lines().geometry.index).toBe(sphereLines);
+    expect(points().array).toEqual(sphere);
+  });
+
+  it('changes behind a shape without going dark', () => {
+    orb.setLook('speaking');
+    orb.showShape('house');
+    run(2500);
+    const light = uniform('light');
+    orb.setMap(home(40));
+    run(32);
+    expect(shownPoints()).toBe(1 + 3 + 40);
+    expect(uniform('light')).toBeCloseTo(light, 1);
+  });
+
+  it('can be given at the start, leaves the same map alone, and takes anything else as none', () => {
+    orb.dispose();
+    orb = make({ map: home(7) });
+    run(100);
+    expect(shownPoints()).toBe(1 + 3 + 7);
+    const { version } = attribute('shown');
+    orb.setMap(home(7));
+    run(1000);
+    expect(attribute('shown').version).toBe(version);
+    orb.setMap({ devices: 'all' } as never);
+    run(1000);
+    expect(shownPoints()).toBe(1100);
+  });
+});
+
 describe('looks', () => {
   it('breathes in amber while a call connects, then holds still in green', () => {
     const range = (ms: number) => {
@@ -419,6 +492,20 @@ describe('with reduced motion', () => {
     expect(frames.size).toBe(0);
     expect(group().rotation.y).toBe(turned);
     expect(field().geometry.getAttribute('position').array).toEqual(dots);
+  });
+
+  it('draws the home at once, and a shape from it with every point', () => {
+    const points3 = (group().children[1] as Three.Points<Three.BufferGeometry, Three.ShaderMaterial>);
+    orb.setMap({ devices: [[0, -1, 1], [0, 0, 1]] });
+    expect(frames.size).toBe(0);
+    expect((points3.geometry.getAttribute('shown').array as Float32Array).reduce((sum, value) => sum + value, 0)).toBe(4);
+    expect([...points().array.slice(0, 3)]).toEqual([0, 0, 0]);
+    const sphere = points().array.slice();
+    orb.showShape('warning');
+    expect(points3.material.uniforms.formed!.value).toBe(1);
+    orb.showShape(null);
+    expect(points3.material.uniforms.formed!.value).toBe(0);
+    expect(points().array).toEqual(sphere);
   });
 
   it('switches to a shape and back at once, with no morph', () => {

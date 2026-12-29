@@ -66,6 +66,7 @@ To change how calls behave, open the integration's settings. Changes apply from 
 | Allow locks, alarms and garage doors | See [What the voice can control](#what-the-voice-can-control) | Off |
 | Let the voice read the history of your home | See [History](#history) | Off |
 | Let the voice search the web | See [Web search](#web-search) | Off |
+| Sphere | What the points of the sphere stand for, see [The sphere](#the-sphere) | Points of its own |
 | Longest call | A call ends at this length, 1 to 30 minutes | 10 minutes |
 | Hang up on silence | A call ends after this long with nobody speaking, 30 to 600 seconds | 120 seconds |
 | Daily limit | Total call minutes per day for the whole house. 0 means no limit | 60 minutes |
@@ -209,6 +210,20 @@ Each search is billed to your OpenRouter account on top of the call. In tests in
 
 This is off by default. The voice writes the search words itself from what is said in the call, so they can hold anything that was said. It is told to keep your home, its devices and the people in it out of a search unless you ask for exactly that, but that is an instruction to a model and not a guarantee. See [Privacy](#privacy) before you turn it on.
 
+## The sphere
+
+The "Sphere" option sets what the points of the sphere stand for:
+
+- Points of its own: a cloud of points that stand for nothing. This is the default.
+- Your devices, by integration: Home Assistant is the point in the middle. Each integration is a hub around it, and every device is a point on the outside, joined to its hub. A device that is reached through another one, such as a light behind a bridge, is joined to that one.
+- Your devices, by room: the same, with a hub for each room and one for the devices that have no room.
+
+A larger point is a device with more entities. Disabled devices are left out.
+
+Shapes form the same way with all three, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub.
+
+For this, Home Assistant gives the card a list with three numbers for each device: its group, the device it is reached through, and how many entities it has. The list holds no names and goes only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
+
 ## Privacy
 
 The setup screen shows the list below, and setup does not go on until you tick "I understand what is sent outside my network". Until then, nothing is sent, not even the key check.
@@ -237,6 +252,8 @@ Devices you have not exposed to Assist are never sent. If you reach Home Assista
 What OpenRouter and OpenAI keep, and for how long, is set by their privacy policies and your OpenRouter account settings.
 
 Two things outside Constellation's own code also use the internet. If you install or update through HACS, HACS downloads the files from GitHub. And Home Assistant itself has its own connections, which this integration does not change.
+
+With the sphere drawn from your devices, Home Assistant sends the card in your browser a list of numbers that says how your devices are grouped, with no names in it. That list stays between Home Assistant and the card, and is not sent to OpenRouter or anyone else.
 
 Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
 

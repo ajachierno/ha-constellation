@@ -19,6 +19,7 @@ import { BEAT_LIGHT, BEAT_SIZE, createActivity, RIPPLE_GLSL, type Now } from './
 import { BREATH_SHARE, createAmbient, createCountPicker, DISTANCE, FEWEST_POINTS } from './ambient';
 import type { CallPhase } from './callphase';
 import { createConstellation } from './constellation';
+import { isDeviceMap, layoutMap, type DeviceMap } from './devicemap';
 import { AFTER_WORD_S } from './sequence';
 import { SHAPES } from './shapes/index';
 import { fitFor } from './stage';
@@ -123,19 +124,22 @@ export function neighbourEdges(positions: Float32Array, k = 3, maxDistSq = 0.03)
 
 const POINT_VERTEX = `${RIPPLE_GLSL}
   attribute float size;
+  attribute float plain;
+  attribute float shown;
   attribute float phase;
   attribute float glow;
   uniform float time;
   uniform float dpr;
+  uniform float formed;
   varying float vGlow;
   varying float vDepth;
   varying float vTwinkle;
   void main() {
     vec4 view = modelViewMatrix * vec4(rippled(position), 1.0);
     vDepth = ${DISTANCE} / -view.z;
-    vGlow = glow;
+    vGlow = glow * mix(shown, 1.0, formed);
     vTwinkle = 0.65 + 0.35 * sin(time * 2.0 + phase);
-    gl_PointSize = size * vDepth * 6.0 * dpr;
+    gl_PointSize = mix(size, plain, formed) * vDepth * 6.0 * dpr;
     gl_Position = projectionMatrix * view;
   }`;
 
@@ -170,10 +174,12 @@ const LINE_VERTEX = `${RIPPLE_GLSL}
 const LINE_FRAGMENT = `
   uniform vec3 colour;
   uniform float links;
+  uniform float spokes;
+  uniform float formed;
   varying float vGlow;
   varying float vDepth;
   void main() {
-    gl_FragColor = vec4(colour, vGlow * links * clamp(0.16 + (vDepth - 0.7) * 0.45, 0.0, 1.0));
+    gl_FragColor = vec4(colour, vGlow * links * mix(spokes, 1.0, formed) * clamp(0.16 + (vDepth - 0.7) * 0.45, 0.0, 1.0));
   }`;
 
 // The ambient field gives places on the screen, which are spread out here to suit their depth.
@@ -214,6 +220,11 @@ function read(meter: () => number | undefined): number {
 }
 
 const POINTS = 1100;
+/** How long the sphere takes to go dark, or to come back, when it is drawn from other points. */
+const SWAP_S = 0.3;
+/** Up to this many lines of a home show in full. More of them show less, down to this share. */
+const FEW_SPOKES = 120;
+const FAINTEST_SPOKES = 0.3;
 /** What to fit until the canvas has a size of its own. */
 const UNSIZED = 400;
 
@@ -227,6 +238,11 @@ export type Orb = {
    */
   showShape(id: string | null): void;
   setAccent(accent: RGB): void;
+  /**
+   * Draws the sphere from the home's devices, or with null from points that stand for nothing. The shapes
+   * form from either.
+   */
+  setMap(map: DeviceMap | null): void;
   /** Fits the picture to the canvas, in CSS pixels. Nothing is drawn while either is 0. */
   resize(width: number, height: number): void;
   /** Stops for good and gives up the WebGL context. The canvas cannot be used for another orb. */
@@ -234,7 +250,7 @@ export type Orb = {
 };
 
 /** What there is without WebGL: it takes every call and draws nothing, so that the rest of the card still works. */
-const noOrb = (): Orb => ({ setLook() {}, setMeters() {}, showShape() {}, setAccent() {}, resize() {}, dispose() {} });
+const noOrb = (): Orb => ({ setLook() {}, setMeters() {}, showShape() {}, setAccent() {}, setMap() {}, resize() {}, dispose() {} });
 
 /**
  * Draws the sphere in a canvas. With `reducedMotion` nothing moves: each change is one new still picture.
@@ -242,7 +258,12 @@ const noOrb = (): Orb => ({ setLook() {}, setMeters() {}, showShape() {}, setAcc
  */
 export function createOrb(
   canvas: HTMLCanvasElement,
-  { accent, reducedMotion, shapes }: { accent: RGB; reducedMotion: boolean; shapes: boolean },
+  {
+    accent,
+    reducedMotion,
+    shapes,
+    map = null,
+  }: { accent: RGB; reducedMotion: boolean; shapes: boolean; map?: DeviceMap | null },
 ): Orb {
   let renderer: WebGLRenderer;
   try {
@@ -261,6 +282,10 @@ export function createOrb(
     links: { value: 1 },
     light: { value: 1 },
     dpr: { value: 1 },
+    // How far a shape has taken over from the sphere, from 0 to 1.
+    formed: { value: 0 },
+    // How much the lines of the sphere show. Less when there are very many, as in a large home.
+    spokes: { value: 1 },
   };
   const material = (vertexShader: string, fragmentShader: string, its: Record<string, IUniform> = uniforms) =>
     new ShaderMaterial({
@@ -277,13 +302,19 @@ export function createOrb(
   const constellation = createConstellation(cloud.positions, SHAPES);
   const position = new BufferAttribute(constellation.positions, 3).setUsage(DynamicDrawUsage);
   const glow = new BufferAttribute(constellation.glows, 1).setUsage(DynamicDrawUsage);
+  // On the sphere a point has the size of what it stands for, and a spare one does not show. In a shape all are alike.
+  const size = new BufferAttribute(Float32Array.from(cloud.sizes), 1);
+  const shown = new BufferAttribute(new Float32Array(POINTS).fill(1), 1);
   const pointGeometry = new BufferGeometry()
     .setAttribute('position', position)
     .setAttribute('glow', glow)
-    .setAttribute('size', new BufferAttribute(cloud.sizes, 1))
+    .setAttribute('size', size)
+    .setAttribute('plain', new BufferAttribute(cloud.sizes, 1))
+    .setAttribute('shown', shown)
     .setAttribute('phase', new BufferAttribute(cloud.phases, 1));
   const lineGeometry = new BufferGeometry().setAttribute('position', position).setAttribute('glow', glow);
-  const sphereLines = new BufferAttribute(neighbourEdges(cloud.positions), 1);
+  const randomLines = neighbourEdges(cloud.positions);
+  let sphereLines = new BufferAttribute(randomLines, 1);
   lineGeometry.setIndex(sphereLines);
   /** The pairs now drawn: a shape's, or null for the sphere's. */
   let pairs: Uint16Array | null = null;
@@ -350,6 +381,26 @@ export function createOrb(
   let disposed = false;
   /** With reduced motion, when the shape showing goes. */
   let leave: ReturnType<typeof setTimeout> | undefined;
+  /** With reduced motion, whether a shape is showing. */
+  let placed = false;
+  /** The map last asked for, to tell a new one from the same again. */
+  let mapped = 'null';
+  /** A sphere waiting to take the place of the one showing, which first goes dark. */
+  let waiting = false;
+  let nextLayout: ReturnType<typeof layoutMap> = null;
+  /** How much of its light the sphere has while one takes the place of another. */
+  let veil = 1;
+
+  /** Puts the points of the sphere where a layout has them, or back where they stand for nothing. */
+  function rebuild(layout: ReturnType<typeof layoutMap>): void {
+    constellation.setHomes(layout?.positions ?? cloud.positions);
+    (size.array as Float32Array).set(layout?.sizes ?? cloud.sizes);
+    (shown.array as Float32Array).set(layout?.shown ?? new Float32Array(POINTS).fill(1));
+    size.needsUpdate = shown.needsUpdate = position.needsUpdate = true;
+    sphereLines = new BufferAttribute(layout?.links ?? randomLines, 1);
+    uniforms.spokes.value = layout ? Math.min(1, Math.max(FAINTEST_SPOKES, (2 * FEW_SPOKES) / layout.links.length)) : 1;
+    if (pairs === null) drawLines(null);
+  }
 
   const wanted = (): RGB => {
     const tint = constellation.tint;
@@ -363,7 +414,7 @@ export function createOrb(
     sphere.scale.setScalar(1 + Math.sin(breath) * pulse + BEAT_SIZE * activity.beat);
     sphere.rotation.set(constellation.tilt, constellation.yaw, 0);
     if (constellation.pairs !== pairs) drawLines(constellation.pairs);
-    const light = constellation.light * (1 - lost) * (1 + BEAT_LIGHT * activity.beat);
+    const light = constellation.light * (1 - lost) * (1 + BEAT_LIGHT * activity.beat) * veil;
     uniforms.colour.value.set(cloudColour[0] / 255, cloudColour[1] / 255, cloudColour[2] / 255);
     uniforms.ripple.value.set(activity.voice, activity.mic, activity.phase);
     uniforms.links.value = constellation.links * light;
@@ -386,6 +437,15 @@ export function createOrb(
     dim += ((motion.dim ?? 0) - dim) * ease(dt);
     breath += motion.rate * dt;
     uniforms.time.value += dt;
+
+    // One sphere takes the place of another in the dark, unless a shape hides the change anyway.
+    if (waiting && (veil < 0.02 || !constellation.resting)) {
+      rebuild(nextLayout);
+      waiting = false;
+    }
+    veil = Math.min(1, Math.max(0, veil + (waiting ? -dt : dt) / SWAP_S));
+    const shaped = constellation.phase !== 'sphere' && constellation.phase !== 'exiting';
+    uniforms.formed.value += ((shaped ? 1 : 0) - uniforms.formed.value) * (1 - Math.exp(-5 * dt));
 
     const moving = !constellation.resting;
     constellation.step(gap, spin);
@@ -419,6 +479,7 @@ export function createOrb(
     colour = lookColour(look, accent);
     cloudColour = wanted();
     pulse = 0;
+    uniforms.formed.value = placed ? 1 : 0;
     draw();
   }
 
@@ -441,6 +502,7 @@ export function createOrb(
   /** Shows a shape, or the sphere, with no morph. A shape goes by itself, as it would with one. */
   function place(id: string | null): void {
     clearTimeout(leave);
+    placed = id !== null;
     constellation.place(id);
     position.needsUpdate = true;
     if (id !== null) leave = setTimeout(() => place(null), AFTER_WORD_S * 1000);
@@ -471,6 +533,19 @@ export function createOrb(
       if (disposed) return;
       accent = next;
       still();
+    },
+    setMap(given) {
+      if (disposed) return;
+      const wanted = isDeviceMap(given) ? given : null;
+      const key = JSON.stringify(wanted);
+      if (key === mapped) return;
+      mapped = key;
+      nextLayout = wanted && layoutMap(wanted, POINTS);
+      waiting = request !== 0;
+      if (waiting) return;
+      // Nothing is moving, so there is no going dark first.
+      rebuild(nextLayout);
+      if (reducedMotion && !placed) place(null);
     },
     resize(width, height) {
       if (disposed) return;
@@ -512,6 +587,7 @@ export function createOrb(
     },
   };
   document.addEventListener('visibilitychange', wake);
+  orb.setMap(map);
   orb.resize(canvas.clientWidth, canvas.clientHeight);
   return orb;
 }

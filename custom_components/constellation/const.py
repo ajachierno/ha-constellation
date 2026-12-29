@@ -28,6 +28,14 @@ CONF_DAILY_MIN = "daily_minutes"  # default 60, 0 = no limit
 CONF_ADMIN_ONLY = "admin_only"  # default False
 CONF_HISTORY = "history"  # default False
 CONF_WEB_SEARCH = "web_search"  # default False
+CONF_SPHERE = "sphere"  # default SPHERE_RANDOM
+
+# What the card draws its sphere from: points of its own that stand for
+# nothing, or the devices of the home, grouped one way or the other.
+SPHERE_RANDOM = "random"
+SPHERE_INTEGRATION = "integration"
+SPHERE_ROOM = "room"
+SPHERES = [SPHERE_RANDOM, SPHERE_INTEGRATION, SPHERE_ROOM]
 
 DEFAULT_VOICE = "marin"
 # The model's OpenRouter page lists no voices (only "marin" appears, in the
@@ -80,6 +88,7 @@ DEFAULT_OPTIONS = {
     CONF_ADMIN_ONLY: False,
     CONF_HISTORY: False,
     CONF_WEB_SEARCH: False,
+    CONF_SPHERE: SPHERE_RANDOM,
 }
 
 CARD_URL = "/constellation/constellation-card.js"

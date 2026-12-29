@@ -61,7 +61,8 @@ function createGlide(value: number) {
   };
 }
 
-export function createConstellation(homes: Float32Array, shapes: readonly Shape[]) {
+export function createConstellation(first: Float32Array, shapes: readonly Shape[]) {
+  const homes = Float32Array.from(first);
   const count = homes.length / 3;
   const positions = Float32Array.from(homes);
   /**
@@ -78,7 +79,7 @@ export function createConstellation(homes: Float32Array, shapes: readonly Shape[
   const old = new Float64Array(3);
 
   // Points go to the matching side of a shape, so the cloud flows and does not scramble.
-  const homeOrder = columns(count, (i) => homes[i * 3]!, (i) => homes[i * 3 + 1]!);
+  let homeOrder = columns(count, (i) => homes[i * 3]!, (i) => homes[i * 3 + 1]!);
   /** Each shape's places, its movement, which of its places each point of the sphere takes, and its lines. */
   type Entry = { shape: Shape; places: Float32Array; mover: Mover; place: Uint32Array; pairs: Uint16Array };
   const known = new Map(shapes.map((shape) => [shape.id, shape]));
@@ -292,6 +293,17 @@ export function createConstellation(homes: Float32Array, shapes: readonly Shape[
       yaw.value = 0;
       tilt.value = current ? 0 : TILT;
       links = current ? SHAPE_LINKS : 1;
+    },
+    /**
+     * Gives the sphere other places for its points. A shape that is showing stays as it is, and leaves for
+     * the new places.
+     */
+    setHomes(next: Float32Array): void {
+      homes.set(next);
+      homeOrder = columns(count, (i) => homes[i * 3]!, (i) => homes[i * 3 + 1]!);
+      // Which place of a shape each point takes depends on where it comes from.
+      library.clear();
+      if (!current && resting) positions.set(homes);
     },
     /** The voice has said a word for a shape. Whether it forms is up to the pacing. */
     cue(id: string, strong: boolean): void {

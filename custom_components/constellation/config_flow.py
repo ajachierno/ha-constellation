@@ -40,11 +40,13 @@ from .const import (
     CONF_MODEL,
     CONF_PROMPT,
     CONF_SILENCE_S,
+    CONF_SPHERE,
     CONF_VOICE,
     CONF_WEB_SEARCH,
     DEFAULT_OPTIONS,
     DOMAIN,
     MODELS,
+    SPHERES,
     VOICES,
 )
 from .realtime import RealtimeError, validate_key
@@ -201,6 +203,13 @@ def _options(current: Mapping[str, Any]) -> vol.Schema:
             required(CONF_ALLOW_PROTECTED): BooleanSelector(),
             required(CONF_HISTORY): BooleanSelector(),
             required(CONF_WEB_SEARCH): BooleanSelector(),
+            required(CONF_SPHERE): SelectSelector(
+                SelectSelectorConfig(
+                    options=SPHERES,
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key=CONF_SPHERE,
+                )
+            ),
             required(CONF_MAX_CALL_MIN): _number("minutes", 1, 30),
             required(CONF_SILENCE_S): _number("seconds", 30, 600),
             required(CONF_DAILY_MIN): _number("minutes", 0),

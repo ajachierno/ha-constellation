@@ -3,10 +3,12 @@ import type { CallPhase } from './callphase';
 import { reasonOf, startCall, unavailableReason, type HomeAssistant } from './client';
 import { checkConfig, configForm, SIZES, type CardConfig } from './config';
 import { createOrb, type Look, type Meters, type Orb, type RGB } from './core';
+import type { DeviceMap } from './devicemap';
 import { createSounds } from './sounds';
 import { LINKS, MESSAGES, messageFor, PHASE_LABELS, TEXT, type Message } from './strings';
 
-type Info = { configured: boolean; can_start: boolean };
+/** `sphere` is what to draw the sphere from: the home's devices, or null for points that stand for nothing. */
+type Info = { configured: boolean; can_start: boolean; sphere?: DeviceMap | null };
 /** A call from its first tap. `ready` is set once it was possible to talk. */
 type Call = { stop: () => void; ready: boolean };
 
@@ -58,6 +60,8 @@ export class ConstellationCard extends HTMLElement {
   private inEditor = false;
   /** What Home Assistant says about calls, or null while that is not known. */
   private info: Info | null = null;
+  /** What the sphere is drawn from, as last heard. */
+  private map: DeviceMap | null = null;
   private asking = false;
   private askLater: ReturnType<typeof setTimeout> | undefined;
 
@@ -290,6 +294,10 @@ export class ConstellationCard extends HTMLElement {
     this.safely(() => {
       this.asking = false;
       this.info = info;
+      if (info && info.sphere !== undefined) {
+        this.map = info.sphere;
+        this.orb?.setMap(this.map);
+      }
       this.askSoon();
       this.render();
     });
@@ -372,6 +380,7 @@ export class ConstellationCard extends HTMLElement {
       accent: this.accent(),
       reducedMotion: this.motion?.matches ?? false,
       shapes: this.config.shapes !== false,
+      map: this.map,
     });
     this.orb.setMeters(this.meters);
     if (this.observers.length) this.fit();

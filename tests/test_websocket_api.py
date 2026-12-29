@@ -111,6 +111,7 @@ async def test_info(
         assert result["result"] == {
             "configured": True,
             "can_start": can_start,
+            "sphere": None,
             "version": version,
         }
 
