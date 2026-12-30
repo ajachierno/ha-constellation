@@ -118,7 +118,13 @@ def all_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
 
 def _integration(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
     """The integration a device mainly belongs to."""
-    entry_id = device.primary_config_entry or next(iter(device.config_entries), None)
+    # Newer Home Assistant has one config entry for a device. Older ones have several.
+    if hasattr(device, "config_entry_id"):
+        entry_id = device.config_entry_id
+    else:
+        entry_id = device.primary_config_entry or next(
+            iter(device.config_entries), None
+        )
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     return entry.domain if entry else None
 
