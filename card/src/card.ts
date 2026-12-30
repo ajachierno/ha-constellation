@@ -38,10 +38,21 @@ const STYLES = `
   button:disabled { cursor: default; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -4px; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .pill {
+    position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 14px 5px 10px; border: 1px solid var(--primary-color); border-radius: 999px; white-space: nowrap;
+    background: var(--primary-color); color: var(--text-primary-color, #fff); font-size: 0.95em; font-weight: 500; line-height: 1.3;
+  }
+  .pill.on { background: var(--card-background-color, transparent); color: var(--primary-text-color); border-color: var(--divider-color, currentColor); }
+  .pill svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+  button:hover:not(:disabled) .pill { filter: brightness(1.1); }
   p { margin: 0; padding: 0 16px 14px; color: var(--primary-text-color); line-height: 1.35; }
   p.quiet { color: var(--secondary-text-color); }
   a { padding: 0 16px 14px; margin-top: -8px; color: var(--primary-color); }
 `;
+/** A microphone, and a square for stopping. */
+const MIC = '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
+const STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 const BODY = `<style>${STYLES}</style>
   <ha-card><h2 hidden></h2><button type="button"></button><p aria-live="polite"></p><a hidden></a></ha-card>
   <span class="probe" hidden></span>`;
@@ -81,6 +92,8 @@ export class ConstellationCard extends HTMLElement {
 
   private readonly titleLine: HTMLElement;
   private readonly button: HTMLButtonElement;
+  private readonly pill: HTMLElement;
+  private pillShows = '';
   private readonly line: HTMLElement;
   private readonly link: HTMLAnchorElement;
   private readonly probe: HTMLElement;
@@ -91,6 +104,11 @@ export class ConstellationCard extends HTMLElement {
     root.innerHTML = BODY;
     this.titleLine = root.querySelector('h2')!;
     this.button = root.querySelector('button')!;
+    // The whole sphere is the button. This shows that it is one, and what a tap does.
+    this.pill = document.createElement('span');
+    this.pill.className = 'pill';
+    this.pill.setAttribute('aria-hidden', 'true');
+    this.button.append(this.pill);
     this.line = root.querySelector('p')!;
     this.link = root.querySelector('a')!;
     this.probe = root.querySelector('.probe')!;
@@ -333,6 +351,10 @@ export class ConstellationCard extends HTMLElement {
     this.titleLine.hidden = !this.config.title;
     this.button.disabled = this.inEditor || !!obstacle;
     this.button.setAttribute('aria-label', this.call ? TEXT.end : TEXT.start);
+    this.pill.hidden = !!obstacle;
+    const pill = this.call ? STOP + TEXT.hangUp : MIC + TEXT.talk;
+    if (this.pillShows !== pill) this.pill.innerHTML = this.pillShows = pill;
+    this.pill.classList.toggle('on', !!this.call);
     this.say(this.call ? PHASE_LABELS[this.phase ?? 'connecting'] : (message?.text ?? TEXT.idle));
     this.line.classList.toggle('quiet', !this.call && !message);
     this.showLink(message);
@@ -375,7 +397,7 @@ export class ConstellationCard extends HTMLElement {
     // A canvas serves one sphere only.
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
-    this.button.replaceChildren(canvas);
+    this.button.replaceChildren(canvas, this.pill);
     this.orb = createOrb(canvas, {
       accent: this.accent(),
       reducedMotion: this.motion?.matches ?? false,
@@ -387,7 +409,7 @@ export class ConstellationCard extends HTMLElement {
   }
 
   private dropOrb(): void {
-    this.button.replaceChildren();
+    this.button.replaceChildren(this.pill);
     this.orb?.dispose();
     this.orb = null;
   }

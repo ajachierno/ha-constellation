@@ -487,6 +487,35 @@ describe('a call', () => {
   });
 });
 
+describe('the button that shows where to tap', () => {
+  const pill = (card: Card) => find(card, '.pill');
+
+  it('says Talk on the sphere, End call during a call, and is not read out twice', async () => {
+    const card = await make();
+    await settle();
+    expect(pill(card).textContent).toBe('Talk');
+    expect(pill(card).hidden).toBe(false);
+    expect(pill(card).parentElement).toBe(button(card));
+    expect(pill(card).getAttribute('aria-hidden')).toBe('true');
+    expect(pill(card).querySelector('svg')).not.toBeNull();
+    button(card).click();
+    await settle();
+    expect(pill(card).textContent).toBe('End call');
+    expect(pill(card).classList.contains('on')).toBe(true);
+    // A sphere made anew keeps it.
+    card.setConfig({ type: 'custom:constellation-card', shapes: false });
+    expect(pill(card).parentElement).toBe(button(card));
+  });
+
+  it('is gone when a tap would lead nowhere', async () => {
+    hass = makeHass({ configured: false, can_start: false, version: '0.1.0' });
+    const card = await make();
+    await settle();
+    expect(button(card).disabled).toBe(true);
+    expect(pill(card).hidden).toBe(true);
+  });
+});
+
 describe('the sphere', () => {
   it('is drawn from what the integration says: the home, or points of its own', async () => {
     const sphere = { devices: [[0, -1, 2]] };

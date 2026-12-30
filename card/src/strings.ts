@@ -17,6 +17,9 @@ export const TEXT = {
   /** What a tap on the sphere does, for screen readers. */
   start: 'Start a call',
   end: 'End the call',
+  /** On the button that shows where to tap. */
+  talk: 'Talk',
+  hangUp: 'End call',
 };
 
 const REPOSITORY = 'https://github.com/ajachierno/ha-constellation';
