@@ -14,23 +14,43 @@ describe('the sphere drawn from the home', () => {
     const layout = layoutMap({ devices: home(30, 3) }, COUNT)!;
     expect(layout.nodes).toBe(1 + 3 + 30);
     expect(radius(layout.positions, 0)).toBe(0);
-    const radii = Array.from({ length: layout.nodes }, (_, i) => radius(layout.positions, i).toFixed(2));
-    expect(radii.filter((r) => r === '0.42').length).toBe(3);
-    expect(radii.filter((r) => r === '1.00').length).toBe(30);
-    // A line from Home Assistant to each hub, and from a hub to each device.
+    const radii = Array.from({ length: layout.nodes }, (_, i) => radius(layout.positions, i));
+    expect(radii.filter((r) => Math.abs(r - 0.24) < 1e-5).length).toBe(3);
+    // The devices fill the sphere from near the middle to the outside, and not only its surface.
+    const devices = radii.filter((r) => r > 0.3);
+    expect(devices.length).toBe(30);
+    expect(Math.min(...devices)).toBeLessThan(0.6);
+    expect(Math.max(...devices)).toBeGreaterThan(0.9);
+    expect(Math.max(...devices)).toBeLessThanOrEqual(1);
+    // One line for each hub and each device, and all of them lead back to Home Assistant.
     expect(layout.links.length).toBe((3 + 30) * 2);
     expect([...layout.links.slice(0, 2)]).toEqual([0, 1]);
+    const from = new Map<number, number>();
+    for (let i = 0; i < layout.links.length; i += 2) from.set(layout.links[i + 1]!, layout.links[i]!);
+    for (let node = 1; node < layout.nodes; node++) {
+      let at = node;
+      for (let steps = 0; at !== 0; steps++) {
+        expect(steps).toBeLessThan(layout.nodes);
+        at = from.get(at)!;
+      }
+    }
+    // A device is joined to one nearer the hub, so the lines are short.
+    const lengths = Array.from({ length: layout.links.length / 2 }, (_, i) => {
+      const [a, b] = [layout.links[i * 2]! * 3, layout.links[i * 2 + 1]! * 3];
+      return Math.hypot(...[0, 1, 2].map((k) => layout.positions[a + k]! - layout.positions[b + k]!));
+    });
+    expect(lengths.reduce((sum, length) => sum + length, 0) / lengths.length).toBeLessThan(0.45);
     expect(Math.max(...layout.links)).toBe(layout.nodes - 1);
     // Few points, so each is larger than in a full home.
     const full = layoutMap({ devices: home(900, 3) }, COUNT)!;
     expect(layout.sizes[0]! / full.sizes[0]!).toBeCloseTo(2.2, 5);
   });
 
-  it('joins a device to the one it is reached through, a little further in', () => {
+  it('joins a device to the one it is reached through, which is a little nearer the middle', () => {
     const layout = layoutMap({ devices: [[0, -1, 4], [0, 0, 1], [0, 0, 1]] }, COUNT)!;
     // Home Assistant, the hub, the bridge and its two devices.
     expect(layout.nodes).toBe(5);
-    expect(radius(layout.positions, 2)).toBeCloseTo(0.8, 5);
+    expect(radius(layout.positions, 3) - radius(layout.positions, 2)).toBeCloseTo(0.07, 5);
     expect([...layout.links]).toEqual([0, 1, 1, 2, 2, 3, 2, 4]);
   });
 

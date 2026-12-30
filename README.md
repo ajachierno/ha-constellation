@@ -93,6 +93,7 @@ size: large
 | `size` | `small`, `medium`, `large` | `medium` |
 | `shapes` | `true`, `false`. There are 1,026 shapes | `true` |
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
+| `background` | `black`, or `theme` for the colour your theme gives a card | `black` |
 
 The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.
 
@@ -215,7 +216,7 @@ This is off by default. The voice writes the search words itself from what is sa
 The "Sphere" option sets what the points of the sphere stand for:
 
 - Points of its own: a cloud of points that stand for nothing. This is the default.
-- Your devices, by integration: Home Assistant is the point in the middle. Each integration is a hub around it, and every device is a point on the outside, joined to its hub. A device that is reached through another one, such as a light behind a bridge, is joined to that one.
+- Your devices, by integration: Home Assistant is the point in the middle. Each integration is a hub near it, and the devices of an integration fill their own part of the sphere around that hub. Lines join each device to a neighbour nearer the hub, so every line leads back to it. A device that is reached through another one, such as a light behind a bridge, is joined to that one.
 - Your devices, by room: the same, with a hub for each room and one for the devices that have no room.
 
 A larger point is a device with more entities. Disabled devices are left out.

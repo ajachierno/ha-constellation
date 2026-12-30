@@ -26,6 +26,10 @@ const STYLES = `
   :host { display: block; height: 100%; }
   [hidden] { display: none !important; }
   ha-card { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; overflow: hidden; text-align: center; }
+  ha-card.black {
+    background: #000; --card-background-color: #000; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+    --ha-card-header-color: #e1e1e1; --divider-color: #3a3a3a;
+  }
   h2 {
     margin: 0; padding: 12px 16px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     color: var(--ha-card-header-color, var(--primary-text-color)); font-size: 1.1em; font-weight: 500;
@@ -349,6 +353,7 @@ export class ConstellationCard extends HTMLElement {
     this.style.setProperty('--stage', `${SIZES[this.config.size ?? 'medium'].height}px`);
     this.titleLine.textContent = this.config.title ?? '';
     this.titleLine.hidden = !this.config.title;
+    this.titleLine.parentElement!.classList.toggle('black', this.config.background !== 'theme');
     this.button.disabled = this.inEditor || !!obstacle;
     this.button.setAttribute('aria-label', this.call ? TEXT.end : TEXT.start);
     this.pill.hidden = !!obstacle;

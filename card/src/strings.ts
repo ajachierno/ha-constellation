@@ -80,6 +80,8 @@ export const SETTINGS = {
   size: 'Size',
   shapes: 'Form shapes from the words of a reply',
   sounds: 'Sounds',
+  background: 'Background',
+  backgrounds: { black: 'Black', theme: 'Colour of the theme' },
   sizes: { small: 'Small', medium: 'Medium', large: 'Large' },
   volumes: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' },
   accentByName: 'The visual editor only takes a colour as red, green and blue. Use the code editor for any other.',

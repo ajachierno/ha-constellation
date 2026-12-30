@@ -10,6 +10,8 @@ export const SIZES = {
   large: { height: 340, units: 8, rows: 6 },
 };
 export type Size = keyof typeof SIZES;
+export const BACKGROUNDS = ['black', 'theme'] as const;
+export type Background = (typeof BACKGROUNDS)[number];
 
 export type CardConfig = {
   type: string;
@@ -19,13 +21,16 @@ export type CardConfig = {
   size?: Size;
   shapes?: boolean;
   sounds?: Volume;
+  /** Black, or the colour the theme gives a card. */
+  background?: Background;
 };
 
 /** Throws for a size or a volume that there is not, which the dashboard shows in place of the card. */
-export function checkConfig({ size, sounds }: CardConfig): void {
+export function checkConfig({ size, sounds, background }: CardConfig): void {
   const sizes = Object.keys(SIZES);
   if (size !== undefined && !sizes.includes(size)) throw new Error(SETTINGS.notOneOf('size', sizes));
   if (sounds !== undefined && !VOLUMES.includes(sounds)) throw new Error(SETTINGS.notOneOf('sounds', VOLUMES));
+  if (background !== undefined && !BACKGROUNDS.includes(background)) throw new Error(SETTINGS.notOneOf('background', BACKGROUNDS));
 }
 
 /** The visual editor. The defaults only say what an option does while it is left out. */
@@ -40,8 +45,9 @@ export function configForm() {
       { name: 'size', default: 'medium', selector: choice(SETTINGS.sizes) },
       { name: 'shapes', default: true, selector: { boolean: {} } },
       { name: 'sounds', default: 'low', selector: choice(SETTINGS.volumes) },
+      { name: 'background', default: 'black', selector: choice(SETTINGS.backgrounds) },
     ] as const,
-    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' }) => SETTINGS[name],
+    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' | 'background' }) => SETTINGS[name],
     /** An error here makes the dashboard offer its code editor. */
     assertConfig({ accent }: CardConfig): void {
       if (typeof accent === 'string') throw new Error(SETTINGS.accentByName);

@@ -224,7 +224,7 @@ const POINTS = 1100;
 const SWAP_S = 0.3;
 /** Up to this many lines of a home show in full. More of them show less, down to this share. */
 const FEW_SPOKES = 120;
-const FAINTEST_SPOKES = 0.3;
+const FAINTEST_SPOKES = 0.8;
 /** What to fit until the canvas has a size of its own. */
 const UNSIZED = 400;
 
@@ -343,7 +343,9 @@ export function createOrb(
     .setAttribute('position', fieldPosition)
     .setAttribute('light', fieldLight)
     .setAttribute('size', new BufferAttribute(ambient.sizes, 1));
-  const fieldUniforms = { colour: { value: new Vector3() }, light: { value: 1 }, dpr: uniforms.dpr };
+  const fieldUniforms = { colour: { value: new Vector3() }, light: { value: 1 }, dpr: { value: 1 } };
+  /** How much more the field shows in a small canvas. */
+  let fieldShows = 1;
   const field = new Points(fieldGeometry, material(AMBIENT_VERTEX, AMBIENT_FRAGMENT, fieldUniforms));
   scene.add(sphere, field);
   const parts = [lines, points, field];
@@ -420,7 +422,7 @@ export function createOrb(
     uniforms.links.value = constellation.links * light;
     uniforms.light.value = light;
     mute(colour, fieldUniforms.colour.value);
-    fieldUniforms.light.value = 1 - BREATH_SHARE * lost;
+    fieldUniforms.light.value = fieldShows * (1 - BREATH_SHARE * lost);
     renderer.render(scene, camera);
   }
 
@@ -556,6 +558,8 @@ export function createOrb(
         renderer.setSize(width, height, false);
         const { radius, box, edge, ...fit } = fitFor(width, height);
         uniforms.dpr.value = dpr * fit.dot;
+        fieldUniforms.dpr.value = dpr * fit.fieldDot;
+        fieldShows = fit.field;
         camera.aspect = width / height;
         camera.fov = MathUtils.radToDeg(2 * Math.atan(height / (2 * radius * DISTANCE)));
         camera.updateProjectionMatrix();

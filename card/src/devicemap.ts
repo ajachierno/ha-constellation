@@ -1,13 +1,14 @@
 /**
  * The sphere drawn from the home itself: Home Assistant in the middle, a hub for
- * each integration or room around it, and the devices on the outside, each
- * joined to its hub or to the device it is reached through.
+ * each integration or room near it, and the devices of each filling their own
+ * part of the sphere, joined by short lines that lead back to the hub.
  *
  * The cloud always has the same number of points, because the shapes need them.
  * A home with fewer devices gets spare points, which wait unseen on the ones
  * that show until a shape forms. A home with more shows the devices that have
  * the most entities.
  */
+import { seeded } from './shapes/shape';
 
 /** A device: the number of its group, the place in the list of the device it is reached through or -1, and how many entities it has. */
 export type MapDevice = readonly [group: number, parent: number, entities: number];
@@ -27,9 +28,12 @@ export type Layout = {
 
 /** More groups than this share the last hub. */
 export const MOST_HUBS = 48;
-/** How far out the hubs are, and the devices that others are reached through. */
-const HUB_RADIUS = 0.42;
-const PARENT_RADIUS = 0.8;
+/** How far out the hubs are, and where the devices of a group begin and end. */
+const HUB_RADIUS = 0.24;
+const INNERMOST = 0.32;
+const OUTERMOST = 1.06;
+/** How much further out a device is than the one it is reached through. */
+const CHILD_STEP = 0.07;
 /** How deep a chain of devices reached through each other may go. */
 const DEEPEST = 3;
 /** With fewer points than this to show, each is drawn larger, up to this many times. */
@@ -151,25 +155,42 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
     if (from >= 0) links.push(from, nodes);
     return nodes++;
   };
-  const deviceSize = (i: number) => 0.5 + Math.min(0.9, Math.sqrt(entities[i]!) * 0.12);
-  const place = (i: number, dir: V3, from: number, depth: number): void => {
+  const apart = (a: number, b: number) =>
+    Math.hypot(positions[a * 3]! - positions[b * 3]!, positions[a * 3 + 1]! - positions[b * 3 + 1]!, positions[a * 3 + 2]! - positions[b * 3 + 2]!);
+  const deviceSize = (i: number) => 0.7 + Math.min(1, Math.sqrt(entities[i]!) * 0.16);
+  /** A device reached through another sits beside it, a little further out, and is joined to it. */
+  const follow = (i: number, dir: V3, radius: number, from: number): void => {
     const own = children.get(i) ?? [];
-    const radius = depth ? 1 + 0.04 * (depth - 1) : own.length ? PARENT_RADIUS : 1;
-    const id = add(dir, radius, deviceSize(i), from);
     own.forEach((child, j) => {
-      const theta = 0.02 + (0.035 + 0.03 * Math.sqrt(own.length)) * Math.sqrt((j + 0.5) / own.length);
-      place(child, around(dir, theta, j * GOLDEN + 1), id, depth + 1);
+      const theta = 0.05 + (0.05 + 0.03 * Math.sqrt(own.length)) * Math.sqrt((j + 0.5) / own.length);
+      const beside = around(dir, theta, j * GOLDEN + 1);
+      const out = Math.min(OUTERMOST, radius + CHILD_STEP);
+      follow(child, beside, out, add(beside, out, deviceSize(child), from));
     });
   };
 
   add([0, 0, 0], 0, 2.6, -1);
   hubs.forEach((list, h) => {
-    const hub = add(dirs[h]!, HUB_RADIUS, 1.2 + Math.min(1, Math.sqrt(list.length) * 0.08), 0);
+    const hub = add(dirs[h]!, HUB_RADIUS, 1.5 + Math.min(1, Math.sqrt(list.length) * 0.08), 0);
     // Those that others are reached through go in the middle of the group, where there is room round them.
     const ordered = [...list].sort((a, b) => (children.get(b)?.length ?? 0) - (children.get(a)?.length ?? 0) || a - b);
-    ordered.forEach((i, j) => {
-      place(i, around(dirs[h]!, caps[h]! * Math.sqrt((j + 0.5) / ordered.length), j * GOLDEN), hub, 0);
+    // The group fills its part of the sphere from near the middle to the outside, like a cloud and not a shell.
+    // Scattered, so that no pattern shows, but the same way each time.
+    const random = seeded(h + 1);
+    const placed = ordered.map((i) => {
+      const dir = around(dirs[h]!, caps[h]! * Math.sqrt(random()), random() * 2 * Math.PI);
+      const radius = INNERMOST + (1 - INNERMOST) * Math.pow(random(), 0.6);
+      return { i, dir, radius, id: add(dir, radius, deviceSize(i), -1) };
     });
+    // Each is joined to the nearest one that is closer to the hub, so every line is short and all lead back to it.
+    const reached = [hub];
+    for (const device of [...placed].sort((a, b) => apart(a.id, hub) - apart(b.id, hub) || a.id - b.id)) {
+      let nearest = hub;
+      for (const other of reached) if (apart(device.id, other) < apart(device.id, nearest)) nearest = other;
+      links.push(nearest, device.id);
+      reached.push(device.id);
+    }
+    for (const device of placed) follow(device.i, device.dir, device.radius, device.id);
   });
 
   // In a small home each point is larger, so that a handful of them is still something to look at.

@@ -487,6 +487,19 @@ describe('a call', () => {
   });
 });
 
+describe('the background', () => {
+  it('is black unless the settings ask for the colour of the theme', async () => {
+    const card = await make();
+    const frame = find(card, 'ha-card');
+    expect(frame.classList.contains('black')).toBe(true);
+    card.setConfig({ type: 'custom:constellation-card', background: 'theme' });
+    expect(frame.classList.contains('black')).toBe(false);
+    card.setConfig({ type: 'custom:constellation-card', background: 'black' });
+    expect(frame.classList.contains('black')).toBe(true);
+    expect(() => card.setConfig({ type: 'custom:constellation-card', background: 'pink' as never })).toThrow('"background" has to be one of: black, theme');
+  });
+});
+
 describe('the button that shows where to tap', () => {
   const pill = (card: Card) => find(card, '.pill');
 
@@ -668,10 +681,10 @@ describe('the settings', () => {
     expect(card.getCardSize()).toBeGreaterThan(medium);
   });
 
-  it('offers exactly the five options in the visual editor, each with a label and its default', () => {
+  it('offers exactly the six options in the visual editor, each with a label and its default', () => {
     expect(ConstellationCard.getStubConfig()).toEqual({});
     const { schema, computeLabel, assertConfig } = ConstellationCard.getConfigForm();
-    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds']);
+    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds', 'background']);
     for (const field of schema) expect(computeLabel(field)).toMatch(/^[A-Z]/);
     const defaults = Object.fromEntries(schema.map((field) => [field.name, 'default' in field ? field.default : undefined]));
     expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low' });

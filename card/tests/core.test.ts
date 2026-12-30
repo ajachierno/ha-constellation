@@ -118,6 +118,11 @@ describe('fitting the canvas', () => {
     expect(fitFor(200, 200).dot).toBe(0.6);
     expect(fitFor(412, 412).dot).toBeLessThan(1);
     expect(fitFor(1200, 1200).dot).toBe(1);
+    // The drifting points show more in a small card, and shrink less than the sphere's.
+    expect(fitFor(1200, 1200).field).toBe(1);
+    expect(fitFor(460, 230).field).toBe(1.7);
+    expect(fitFor(700, 700).field).toBeCloseTo(260 / 224, 5);
+    expect(fitFor(200, 200).fieldDot).toBe(0.9);
     expect(fitFor(NARROW_PX - 1, 900).sparse).toBe(true);
     expect(fitFor(NARROW_PX, 900).sparse).toBe(false);
   });
