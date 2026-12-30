@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createConstellation } from '../src/constellation';
-import { isDeviceMap, layoutMap, MOST_HUBS, type MapDevice } from '../src/devicemap';
+import { isDeviceMap, layoutMap, MOST_HUBS, PROTOCOL_COLOURS, protocolsOf, type MapDevice } from '../src/devicemap';
 import { SHAPES } from '../src/shapes/index';
 
 const COUNT = 1100;
@@ -52,6 +52,89 @@ describe('the sphere drawn from the home', () => {
     expect(layout.nodes).toBe(5);
     expect(radius(layout.positions, 3) - radius(layout.positions, 2)).toBeCloseTo(0.07, 5);
     expect([...layout.links]).toEqual([0, 1, 1, 2, 2, 3, 2, 4]);
+  });
+
+  const pairs = (links: Uint16Array) => Array.from({ length: links.length / 2 }, (_, i) => `${links[i * 2]}-${links[i * 2 + 1]}`);
+  const tintOf = (layout: { tints: Float32Array; tinted: Float32Array }, i: number) =>
+    layout.tinted[i] ? [...layout.tints.slice(i * 3, i * 3 + 3)].map((part) => Math.round(part * 255)) : null;
+
+  it('gives each device the colour of its network, and a hub one when all its devices share it', () => {
+    const layout = layoutMap({ devices: [[0, -1, 1, 1], [0, -1, 1, 1], [1, -1, 1, 2], [1, -1, 1, 0], [2, -1, 1, 99]] }, COUNT)!;
+    // Home Assistant, then each hub followed by its devices.
+    expect(layout.nodes).toBe(1 + 3 + 5);
+    expect(tintOf(layout, 0)).toBeNull();
+    expect(tintOf(layout, 1)).toEqual([...PROTOCOL_COLOURS[1]!]);
+    expect(tintOf(layout, 2)).toEqual([...PROTOCOL_COLOURS[1]!]);
+    expect(tintOf(layout, 3)).toEqual([...PROTOCOL_COLOURS[1]!]);
+    // A hub of two networks keeps the colour of the sphere, as does a device on none that is known.
+    expect(tintOf(layout, 4)).toBeNull();
+    expect([tintOf(layout, 5), tintOf(layout, 6)]).toContainEqual([...PROTOCOL_COLOURS[2]!]);
+    expect([tintOf(layout, 5), tintOf(layout, 6)]).toContainEqual(null);
+    expect(tintOf(layout, 7)).toBeNull();
+    expect(tintOf(layout, 8)).toBeNull();
+    // The spare points have none.
+    expect(layout.tinted.reduce((sum, value) => sum + value, 0)).toBe(4);
+    expect(protocolsOf({ devices: [[0, -1, 1, 2], [0, -1, 1, 1], [0, -1, 1], [0, -1, 1, 99], [0, -1, 1, 2]] })).toEqual([1, 2]);
+    expect(protocolsOf(null)).toEqual([]);
+    expect(protocolsOf({ devices: 'all' } as never)).toEqual([]);
+  });
+
+  it('draws the lines of a mesh once each, and leaves out those that lead nowhere', () => {
+    const devices: MapDevice[] = [[0, -1, 1, 1], [0, 0, 1, 1], [0, 0, 1, 1], [0, 1, 1, 1]];
+    const plain = layoutMap({ devices }, COUNT)!;
+    // A device reached through another comes right after it.
+    expect(pairs(plain.links)).toEqual(['0-1', '1-2', '2-3', '3-4', '2-5']);
+    const links = [[1, 2], [2, 1], [0, 1], [3, 0], [3, 3], [1, 40], [-1, 2], 'x', [1.5, 'y']] as never;
+    const layout = layoutMap({ devices, links }, COUNT)!;
+    // Between the two that hear each other, and from the last to the first. The rest is drawn already or is nothing.
+    expect(pairs(layout.links)).toEqual([...pairs(plain.links), '3-5', '4-2']);
+    expect([...layout.positions]).toEqual([...plain.positions]);
+  });
+
+  it('leaves a device in its own group and draws a line to what it is reached through in another', () => {
+    const layout = layoutMap({ devices: [[0, -1, 1, 1], [1, 0, 1, 1], [1, 1, 1, 1]] }, COUNT)!;
+    expect(layout.nodes).toBe(1 + 2 + 3);
+    // Two hubs with a root each, and the third device beside the second.
+    const first = pairs(layout.links);
+    expect(first.filter((pair) => pair.startsWith('0-')).length).toBe(2);
+    expect(first.length).toBe(2 + 3 + 1);
+    const hubs = [1, 2, 3, 4, 5].filter((i) => Math.abs(radius(layout.positions, i) - 0.24) < 1e-5);
+    expect(hubs.length).toBe(2);
+  });
+
+  it('spreads the devices of a mesh through their part of the sphere, round the one they are reached through', () => {
+    // A stick with sixty devices behind it, a few of them behind each other, and another group beside it.
+    const mesh: MapDevice[] = [[0, -1, 3, 1], ...Array.from({ length: 60 }, (_, i): MapDevice => [0, i < 50 ? 0 : i - 40, 2, 1])];
+    const rest: MapDevice[] = Array.from({ length: 60 }, (): MapDevice => [1, -1, 2, 3]);
+    const layout = layoutMap({ devices: [...mesh, ...rest] }, COUNT)!;
+    expect(layout.nodes).toBe(1 + 2 + 121);
+    const orange = Array.from({ length: layout.nodes }, (_, i) => i).filter(
+      (i) => tintOf(layout, i)?.[0] === 255 && radius(layout.positions, i) > 0.25,
+    );
+    expect(orange.length).toBe(61);
+    const radii = orange.map((i) => radius(layout.positions, i));
+    // The stick is near the hub, and the rest reach from there to the outside.
+    expect(Math.min(...radii)).toBeLessThan(0.5);
+    expect(radii.filter((r) => r > 0.7).length).toBeGreaterThan(10);
+    expect(radii.filter((r) => r < 0.7).length).toBeGreaterThan(10);
+    expect(Math.max(...radii)).toBeLessThanOrEqual(1.06 + 1e-6);
+    // Half the devices have about half the sphere: the two groups do not sit in each other.
+    const centre = (list: number[]) => [0, 1, 2].map((k) => list.reduce((sum, i) => sum + layout.positions[i * 3 + k]!, 0) / list.length);
+    const green = Array.from({ length: layout.nodes }, (_, i) => i).filter((i) => tintOf(layout, i)?.[0] === 80 && radius(layout.positions, i) > 0.25);
+    const [a, b] = [centre(orange), centre(green)];
+    expect(Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)).toBeGreaterThan(0.5);
+    expect(finite(layout.positions)).toBe(true);
+  });
+
+  it('follows a route through several devices, and stops where one goes on too long or in a circle', () => {
+    const chain = (length: number): MapDevice[] => Array.from({ length }, (_, i): MapDevice => [0, i - 1, 1, 2]);
+    expect(pairs(layoutMap({ devices: chain(6) }, COUNT)!.links)).toEqual(['0-1', '1-2', '2-3', '3-4', '4-5', '5-6', '6-7']);
+    const long = layoutMap({ devices: chain(40) }, COUNT)!;
+    expect(long.nodes).toBe(42);
+    expect(finite(long.positions)).toBe(true);
+    const circle = layoutMap({ devices: [[0, 1, 1, 2], [0, 0, 1, 2]] }, COUNT)!;
+    expect(circle.nodes).toBe(4);
+    expect(finite(circle.positions)).toBe(true);
   });
 
   it.each([1, 2, 3, 40, 1099, 1100, 5000])('always fills the cloud, with %i devices', (devices) => {

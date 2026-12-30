@@ -35,7 +35,8 @@ CONF_SPHERE = "sphere"  # default SPHERE_RANDOM
 SPHERE_RANDOM = "random"
 SPHERE_INTEGRATION = "integration"
 SPHERE_ROOM = "room"
-SPHERES = [SPHERE_RANDOM, SPHERE_INTEGRATION, SPHERE_ROOM]
+SPHERE_NETWORK = "network"
+SPHERES = [SPHERE_RANDOM, SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK]
 
 DEFAULT_VOICE = "marin"
 # The model's OpenRouter page lists no voices (only "marin" appears, in the

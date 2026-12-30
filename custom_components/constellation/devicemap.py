@@ -1,60 +1,119 @@
 """What the card draws its sphere from, when that is the devices of the home.
 
 Only numbers go to the card: which group a device is in, which device it is
-reached through, and how many entities it has. No names, and nothing of this
-leaves the home.
+reached through, how many entities it has and how it is connected. No names,
+and nothing of this leaves the home.
 """
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .const import SPHERE_INTEGRATION, SPHERE_ROOM
+from .const import SPHERE_INTEGRATION, SPHERE_NETWORK, SPHERE_ROOM
+
+_LOGGER = logging.getLogger(__name__)
 
 # The card draws about a thousand points. With more devices than this, the
 # ones with the most entities are sent.
 MAX_DEVICES = 3000
+
+# How a device is connected. The card has a colour for each number.
+OTHER = 0
+ZIGBEE = 1
+ZWAVE = 2
+NETWORK = 3
+BLUETOOTH = 4
+THREAD = 5
+
+_ZIGBEE_DOMAINS = {"zha", "deconz"}
+_THREAD_DOMAINS = {"matter", "thread", "otbr"}
+_BLUETOOTH_DOMAINS = {"bluetooth", "ibeacon", "private_ble_device", "bthome"}
+
+# The most extra lines a mesh adds for one device, beside the one to the device
+# it is reached through. The strongest are kept.
+MAX_SIBLINGS = 2
 
 
 @callback
 def device_map(hass: HomeAssistant, sphere: str) -> dict[str, Any] | None:
     """Return the devices for the card, or None for a sphere of its own points.
 
-    Each device is [group, device it is reached through or -1, entities].
+    Each device is [group, device it is reached through or -1, entities, how
+    it is connected]. "links" joins devices of a mesh that hear each other.
     """
-    if sphere not in (SPHERE_INTEGRATION, SPHERE_ROOM):
+    if sphere not in (SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK):
         return None
     entities = Counter(
         entry.device_id
         for entry in er.async_get(hass).entities.values()
         if entry.device_id and not entry.disabled_by
     )
-    devices = [
-        device
-        for device in dr.async_get(hass).devices.values()
-        if not device.disabled_by
-    ]
+    devices = [device for device in all_devices(hass) if not device.disabled_by]
     if len(devices) > MAX_DEVICES:
         devices.sort(key=lambda device: -entities[device.id])
         del devices[MAX_DEVICES:]
     if not devices:
         return None
     place = {device.id: index for index, device in enumerate(devices)}
-    groups: dict[str | None, int] = {}
+    domains = {device.id: _integration(hass, device) for device in devices}
+    protocols = {device.id: _protocol(device, domains[device.id]) for device in devices}
+
+    # What a mesh says about the way to a device counts for more than what the
+    # device registry says, which only knows the stick or the bridge.
+    through: dict[str, str] = {}
+    hears: list[tuple[str, str]] = []
+    for read in (_zwave_routes, _zigbee_mesh):
+        try:
+            parents, siblings = read(hass, devices)
+        except Exception:
+            # These read what another integration keeps for itself, which can
+            # change with any release. The sphere then shows no mesh for it.
+            _LOGGER.debug("Could not read a mesh with %s", read.__name__, exc_info=True)
+            continue
+        through.update(parents)
+        hears.extend(siblings)
+
+    groups: dict[Any, int] = {}
     rows = []
     for device in devices:
         if sphere == SPHERE_ROOM:
             key = device.area_id
+        elif sphere == SPHERE_NETWORK:
+            key = protocols[device.id]
         else:
-            key = _integration(hass, device)
+            key = domains[device.id]
         group = groups.setdefault(key, len(groups))
-        rows.append([group, place.get(device.via_device_id, -1), entities[device.id]])
-    return {"devices": rows}
+        parent = through.get(device.id, device.via_device_id)
+        rows.append(
+            [
+                group,
+                place.get(parent, -1) if parent != device.id else -1,
+                entities[device.id],
+                protocols[device.id],
+            ]
+        )
+    links = sorted(
+        {
+            (min(place[a], place[b]), max(place[a], place[b]))
+            for a, b in hears
+            if a in place and b in place and a != b
+        }
+    )
+    return {"devices": rows, "links": [list(link) for link in links]}
+
+
+def all_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
+    """Every device of the registry, in the order it keeps them."""
+    devices = dr.async_get(hass).devices
+    # Older Home Assistant keeps them in a mapping. Newer ones want it iterated.
+    return list(devices.values() if isinstance(devices, Mapping) else devices)
 
 
 def _integration(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
@@ -62,3 +121,108 @@ def _integration(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
     entry_id = device.primary_config_entry or next(iter(device.config_entries), None)
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     return entry.domain if entry else None
+
+
+def _protocol(device: dr.DeviceEntry, domain: str | None) -> int:
+    """How a device is connected, as far as the device registry can tell."""
+    kinds = {kind for kind, _ in device.connections}
+    if domain == "zwave_js":
+        return ZWAVE
+    # The lights and sensors behind a Hue bridge are Zigbee. The bridge is not.
+    if (
+        dr.CONNECTION_ZIGBEE in kinds
+        or domain in _ZIGBEE_DOMAINS
+        or (domain == "hue" and device.via_device_id)
+    ):
+        return ZIGBEE
+    if domain in _THREAD_DOMAINS:
+        return THREAD
+    if (
+        dr.CONNECTION_BLUETOOTH in kinds
+        or domain in _BLUETOOTH_DOMAINS
+        or (domain or "").endswith("_ble")
+    ):
+        return BLUETOOTH
+    if dr.CONNECTION_NETWORK_MAC in kinds or dr.CONNECTION_UPNP in kinds:
+        return NETWORK
+    return OTHER
+
+
+_Mesh = tuple[dict[str, str], list[tuple[str, str]]]
+_Reader = Callable[[HomeAssistant, list[dr.DeviceEntry]], _Mesh]
+
+
+def _zwave_routes(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
+    """The device each Z-Wave device was last reached through.
+
+    That is the last repeater of the route that last worked, or the controller
+    when there was none.
+    """
+    by_node: dict[str, str] = {}
+    for device in devices:
+        for domain, value in device.identifiers:
+            if domain == "zwave_js":
+                by_node[str(value)] = device.id
+    parents: dict[str, str] = {}
+    for entry in hass.config_entries.async_loaded_entries("zwave_js"):
+        controller = entry.runtime_data.client.driver.controller
+        home = controller.home_id
+        stick = by_node.get(f"{home}-{controller.own_node_id}")
+        for node in controller.nodes.values():
+            device = by_node.get(f"{home}-{node.node_id}")
+            if device is None or device == stick:
+                continue
+            try:
+                route = node.statistics.lwr
+                repeaters = list(route.repeaters) if route else []
+            except Exception:
+                # A route can name a node that has left the network.
+                repeaters = []
+            last = repeaters[-1].node_id if repeaters else None
+            parent = by_node.get(f"{home}-{last}") if last is not None else stick
+            if parent and parent != device:
+                parents[device] = parent
+    return parents, []
+
+
+def _zigbee_mesh(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
+    """The parent of each Zigbee device of ZHA, and the siblings it hears best."""
+    by_ieee: dict[str, str] = {}
+    for device in devices:
+        for kind, value in device.connections:
+            if kind == dr.CONNECTION_ZIGBEE:
+                by_ieee[str(value).lower()] = device.id
+    data = hass.data.get("zha")
+    proxy = getattr(data, "gateway_proxy", None)
+    if proxy is None or not by_ieee:
+        return {}, []
+    controller = proxy.gateway.application_controller
+    coordinator = by_ieee.get(str(controller.state.node_info.ieee).lower())
+    parents: dict[str, str] = {}
+    heard: dict[str, list[tuple[int, str]]] = {}
+    for ieee, neighbours in controller.topology.neighbors.items():
+        device = by_ieee.get(str(ieee).lower())
+        if device is None:
+            continue
+        for neighbour in neighbours:
+            other = by_ieee.get(str(neighbour.ieee).lower())
+            if other is None or other == device:
+                continue
+            relationship = getattr(neighbour.relationship, "name", "")
+            if relationship == "Parent":
+                parents[device] = other
+            elif relationship == "Child":
+                parents.setdefault(other, device)
+            elif relationship == "Sibling":
+                heard.setdefault(device, []).append((int(neighbour.lqi or 0), other))
+    if coordinator:
+        parents.pop(coordinator, None)
+        for device in by_ieee.values():
+            if device != coordinator:
+                parents.setdefault(device, coordinator)
+    siblings = [
+        (device, other)
+        for device, others in heard.items()
+        for _, other in sorted(others, reverse=True)[:MAX_SIBLINGS]
+    ]
+    return parents, siblings

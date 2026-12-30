@@ -542,6 +542,30 @@ describe('the sphere', () => {
     expect(orb().options.map).toEqual(sphere);
   });
 
+  it('says which colour is which network while it rests, and only for the networks the home has', async () => {
+    const sphere = { devices: [[0, -1, 2, 2], [0, -1, 2, 1], [0, -1, 2, 0], [0, -1, 2, 2]] };
+    hass = makeHass({ configured: true, can_start: true, version: '0.1.0', sphere });
+    const card = await make();
+    await settle();
+    const legend = find(card, '.legend');
+    expect(legend.hidden).toBe(false);
+    expect([...legend.querySelectorAll('span')].map((entry) => entry.textContent)).toEqual(['Zigbee', 'Z-Wave']);
+    expect(legend.querySelector<HTMLElement>('i')!.style.background).toContain('255');
+    button(card).click();
+    await settle();
+    expect(legend.hidden).toBe(true);
+  });
+
+  it('has no list of colours for points of its own, or for devices on no network that is known', async () => {
+    const card = await make();
+    await settle();
+    expect(find(card, '.legend').hidden).toBe(true);
+    hass = makeHass({ configured: true, can_start: true, version: '0.1.0', sphere: { devices: [[0, -1, 2], [0, -1, 2, 0]] } });
+    const other = await make();
+    await settle();
+    expect(find(other, '.legend').hidden).toBe(true);
+  });
+
   it('keeps its own points when the integration says nothing of it', async () => {
     const card = await make();
     await settle();

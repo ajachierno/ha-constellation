@@ -22,6 +22,15 @@ export const TEXT = {
   hangUp: 'End call',
 };
 
+/** The networks the devices of the sphere are on, by the number the integration sends for each. */
+export const PROTOCOLS: Record<number, string> = {
+  1: 'Zigbee',
+  2: 'Z-Wave',
+  3: 'Wi-Fi and Ethernet',
+  4: 'Bluetooth',
+  5: 'Thread and Matter',
+};
+
 const REPOSITORY = 'https://github.com/ajachierno/ha-constellation';
 export const DOCUMENTATION = `${REPOSITORY}#readme`;
 

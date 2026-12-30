@@ -3,9 +3,9 @@ import type { CallPhase } from './callphase';
 import { reasonOf, startCall, unavailableReason, type HomeAssistant } from './client';
 import { checkConfig, configForm, SIZES, type CardConfig } from './config';
 import { createOrb, type Look, type Meters, type Orb, type RGB } from './core';
-import type { DeviceMap } from './devicemap';
+import { PROTOCOL_COLOURS, protocolsOf, type DeviceMap } from './devicemap';
 import { createSounds } from './sounds';
-import { LINKS, MESSAGES, messageFor, PHASE_LABELS, TEXT, type Message } from './strings';
+import { LINKS, MESSAGES, messageFor, PHASE_LABELS, PROTOCOLS, TEXT, type Message } from './strings';
 
 /** `sphere` is what to draw the sphere from: the home's devices, or null for points that stand for nothing. */
 type Info = { configured: boolean; can_start: boolean; sphere?: DeviceMap | null };
@@ -50,6 +50,12 @@ const STYLES = `
   .pill.on { background: var(--card-background-color, transparent); color: var(--primary-text-color); border-color: var(--divider-color, currentColor); }
   .pill svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
   button:hover:not(:disabled) .pill { filter: brightness(1.1); }
+  .legend {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; padding: 0 16px 6px;
+    color: var(--secondary-text-color); font-size: 0.8em; line-height: 1.4;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .legend i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   p { margin: 0; padding: 0 16px 14px; color: var(--primary-text-color); line-height: 1.35; }
   p.quiet { color: var(--secondary-text-color); }
   a { padding: 0 16px 14px; margin-top: -8px; color: var(--primary-color); }
@@ -58,7 +64,7 @@ const STYLES = `
 const MIC = '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z"/></svg>';
 const STOP = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 const BODY = `<style>${STYLES}</style>
-  <ha-card><h2 hidden></h2><button type="button"></button><p aria-live="polite"></p><a hidden></a></ha-card>
+  <ha-card><h2 hidden></h2><button type="button"></button><div class="legend" hidden></div><p aria-live="polite"></p><a hidden></a></ha-card>
   <span class="probe" hidden></span>`;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -98,6 +104,9 @@ export class ConstellationCard extends HTMLElement {
   private readonly button: HTMLButtonElement;
   private readonly pill: HTMLElement;
   private pillShows = '';
+  /** Which colour on the sphere is which network. */
+  private readonly legend: HTMLElement;
+  private legendShows = '';
   private readonly line: HTMLElement;
   private readonly link: HTMLAnchorElement;
   private readonly probe: HTMLElement;
@@ -113,6 +122,7 @@ export class ConstellationCard extends HTMLElement {
     this.pill.className = 'pill';
     this.pill.setAttribute('aria-hidden', 'true');
     this.button.append(this.pill);
+    this.legend = root.querySelector('.legend')!;
     this.line = root.querySelector('p')!;
     this.link = root.querySelector('a')!;
     this.probe = root.querySelector('.probe')!;
@@ -360,6 +370,13 @@ export class ConstellationCard extends HTMLElement {
     const pill = this.call ? STOP + TEXT.hangUp : MIC + TEXT.talk;
     if (this.pillShows !== pill) this.pill.innerHTML = this.pillShows = pill;
     this.pill.classList.toggle('on', !!this.call);
+    // The colours are on the sphere while it rests, so that is when they are explained.
+    const protocols = this.call || obstacle ? [] : protocolsOf(this.map);
+    const legend = protocols
+      .map((protocol) => `<span><i style="background:rgb(${PROTOCOL_COLOURS[protocol]!.join(',')})"></i>${PROTOCOLS[protocol]}</span>`)
+      .join('');
+    if (this.legendShows !== legend) this.legend.innerHTML = this.legendShows = legend;
+    this.legend.hidden = !legend;
     this.say(this.call ? PHASE_LABELS[this.phase ?? 'connecting'] : (message?.text ?? TEXT.idle));
     this.line.classList.toggle('quiet', !this.call && !message);
     this.showLink(message);

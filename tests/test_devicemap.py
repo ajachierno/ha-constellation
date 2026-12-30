@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -12,7 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.constellation import devicemap
 from custom_components.constellation.const import DEFAULT_OPTIONS, DOMAIN
-from custom_components.constellation.devicemap import device_map
+from custom_components.constellation.devicemap import all_devices, device_map
 
 COMPONENT = Path(devicemap.__file__).parent
 
@@ -59,18 +60,20 @@ def test_points_of_its_own_need_no_map(hass: HomeAssistant, home):
 
 def test_by_integration(hass: HomeAssistant, home):
     assert device_map(hass, "integration") == {
-        "devices": [[0, -1, 1], [0, 0, 2], [0, 0, 3], [1, -1, 5]]
+        "devices": [[0, -1, 1, 0], [0, 0, 2, 0], [0, 0, 3, 0], [1, -1, 5, 0]],
+        "links": [],
     }
 
 
 def test_by_room(hass: HomeAssistant, home):
     assert device_map(hass, "room") == {
-        "devices": [[0, -1, 1], [1, 0, 2], [1, 0, 3], [0, -1, 5]]
+        "devices": [[0, -1, 1, 0], [1, 0, 2, 0], [1, 0, 3, 0], [0, -1, 5, 0]],
+        "links": [],
     }
 
 
 def test_names_stay_in_home_assistant(hass: HomeAssistant, home):
-    for sphere in ("integration", "room"):
+    for sphere in ("integration", "room", "network"):
         sent = json.dumps(device_map(hass, sphere))
         for name in ("Bridge", "Light", "Speaker", "Kitchen", "lights", "sound"):
             assert name not in sent
@@ -91,7 +94,8 @@ def test_disabled_devices_and_entities_are_left_out(hass: HomeAssistant, home):
         first.entity_id, disabled_by=er.RegistryEntryDisabler.USER
     )
     assert device_map(hass, "integration") == {
-        "devices": [[0, -1, 1], [0, 0, 2], [0, 0, 2]]
+        "devices": [[0, -1, 1, 0], [0, 0, 2, 0], [0, 0, 2, 0]],
+        "links": [],
     }
 
 
@@ -104,7 +108,10 @@ def test_a_very_large_home_sends_the_devices_with_most_entities(
 ):
     monkeypatch.setattr(devicemap, "MAX_DEVICES", 2)
     # The bridge is not among them, so the light is no longer reached through it.
-    assert device_map(hass, "integration") == {"devices": [[0, -1, 5], [1, -1, 3]]}
+    assert device_map(hass, "integration") == {
+        "devices": [[0, -1, 5, 0], [1, -1, 3, 0]],
+        "links": [],
+    }
 
 
 def test_option_says_on_screen_that_nothing_leaves_the_network():
@@ -120,6 +127,7 @@ def test_option_says_on_screen_that_nothing_leaves_the_network():
         "random",
         "integration",
         "room",
+        "network",
     }
     assert DEFAULT_OPTIONS["sphere"] == "random"
 
@@ -146,3 +154,160 @@ async def test_card_gets_the_map_only_when_asked_for_and_allowed(
     assert sorted(row[2] for row in devices) == [1, 2, 3, 5]
     other = await hass_ws_client(hass, hass_read_only_access_token)
     assert await sphere(other) is None
+
+
+def _device(hass, domain, name, connections=(), via=None):
+    entry = next(iter(hass.config_entries.async_entries(domain)), None)
+    if entry is None:
+        entry = MockConfigEntry(domain=domain)
+        entry.add_to_hass(hass)
+    return dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(domain, name)},
+        connections=set(connections),
+        via_device_id=via.id if via else None,
+    )
+
+
+def test_how_each_device_is_connected(hass: HomeAssistant):
+    bridge = _device(hass, "hue", "bridge", {(dr.CONNECTION_NETWORK_MAC, "aa:00")})
+    made = [
+        (_device(hass, "zwave_js", "1-2"), devicemap.ZWAVE),
+        (
+            _device(hass, "zha", "plug", {(dr.CONNECTION_ZIGBEE, "00:01")}),
+            devicemap.ZIGBEE,
+        ),
+        (_device(hass, "deconz", "lamp"), devicemap.ZIGBEE),
+        (bridge, devicemap.NETWORK),
+        (_device(hass, "hue", "bulb", via=bridge), devicemap.ZIGBEE),
+        (_device(hass, "matter", "blind"), devicemap.THREAD),
+        (
+            _device(hass, "tag", "tag", {(dr.CONNECTION_BLUETOOTH, "bb:00")}),
+            devicemap.BLUETOOTH,
+        ),
+        (_device(hass, "yalexs_ble", "lock"), devicemap.BLUETOOTH),
+        (
+            _device(hass, "cast", "tv", {(dr.CONNECTION_UPNP, "uuid")}),
+            devicemap.NETWORK,
+        ),
+        (_device(hass, "weather", "service"), devicemap.OTHER),
+    ]
+    rows = device_map(hass, "integration")["devices"]
+    place = {device.id: n for n, device in enumerate(all_devices(hass))}
+    for device, protocol in made:
+        assert rows[place[device.id]][3] == protocol
+
+
+def test_by_network_groups_devices_by_how_they_are_connected(hass: HomeAssistant):
+    _device(hass, "zha", "plug", {(dr.CONNECTION_ZIGBEE, "00:01")})
+    _device(hass, "cast", "tv", {(dr.CONNECTION_NETWORK_MAC, "aa:01")})
+    _device(hass, "deconz", "lamp")
+    _device(hass, "weather", "service")
+    assert [row[0] for row in device_map(hass, "network")["devices"]] == [0, 1, 0, 2]
+
+
+def _loaded(hass, monkeypatch, runtime_data):
+    """Make Home Assistant say that Z-Wave is set up and running."""
+    monkeypatch.setattr(
+        hass.config_entries,
+        "async_loaded_entries",
+        lambda domain: (
+            [SimpleNamespace(runtime_data=runtime_data)] if domain == "zwave_js" else []
+        ),
+    )
+
+
+def _zwave(hass, monkeypatch, routes):
+    """A Z-Wave network: node number -> the nodes its last route went through."""
+    nodes = {}
+    for number in routes:
+        nodes[number] = SimpleNamespace(node_id=number, statistics=None)
+    for number, through in routes.items():
+        nodes[number].statistics = SimpleNamespace(
+            lwr=SimpleNamespace(repeaters=[nodes[n] for n in through])
+            if through is not None
+            else None
+        )
+    _loaded(
+        hass,
+        monkeypatch,
+        SimpleNamespace(
+            client=SimpleNamespace(
+                driver=SimpleNamespace(
+                    controller=SimpleNamespace(home_id=77, own_node_id=1, nodes=nodes)
+                )
+            )
+        ),
+    )
+    return {number: _device(hass, "zwave_js", f"77-{number}") for number in routes}
+
+
+def test_a_z_wave_device_is_joined_to_the_last_repeater_of_its_route(
+    hass: HomeAssistant, monkeypatch
+):
+    _zwave(hass, monkeypatch, {1: None, 2: [], 3: [2], 4: [2, 3], 5: None})
+    rows = device_map(hass, "network")["devices"]
+    assert [row[1] for row in rows] == [-1, 0, 1, 2, 0]
+    assert {row[3] for row in rows} == {devicemap.ZWAVE}
+
+
+def _zigbee(hass, neighbours):
+    """A ZHA network: address -> [(address, relationship, lqi)]."""
+    hass.data["zha"] = SimpleNamespace(
+        gateway_proxy=SimpleNamespace(
+            gateway=SimpleNamespace(
+                application_controller=SimpleNamespace(
+                    state=SimpleNamespace(node_info=SimpleNamespace(ieee="00:00")),
+                    topology=SimpleNamespace(
+                        neighbors={
+                            ieee: [
+                                SimpleNamespace(
+                                    ieee=other,
+                                    lqi=lqi,
+                                    relationship=SimpleNamespace(name=kind),
+                                )
+                                for other, kind, lqi in heard
+                            ]
+                            for ieee, heard in neighbours.items()
+                        }
+                    ),
+                )
+            )
+        )
+    )
+
+
+def test_a_zigbee_device_is_joined_to_its_parent_and_the_siblings_it_hears_best(
+    hass: HomeAssistant,
+):
+    for address in ("00:00", "00:01", "00:02", "00:03", "00:04", "00:05"):
+        _device(hass, "zha", address, {(dr.CONNECTION_ZIGBEE, address)})
+    _zigbee(
+        hass,
+        {
+            "00:00": [("00:01", "Child", 200)],
+            "00:02": [("00:01", "Parent", 180)],
+            "00:03": [
+                ("00:01", "Sibling", 90),
+                ("00:02", "Sibling", 250),
+                ("00:04", "Sibling", 120),
+                ("ff:ff", "Sibling", 255),
+            ],
+        },
+    )
+    sent = device_map(hass, "integration")
+    # 00:01 is a child of the coordinator, 00:02 of 00:01. Nothing is known of
+    # the rest, so they are joined to the coordinator.
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 1, 0, 0, 0]
+    assert sent["links"] == [[2, 3], [3, 4]]
+
+
+def test_a_mesh_that_cannot_be_read_leaves_the_rest_as_it_was(
+    hass: HomeAssistant, home, monkeypatch
+):
+    hass.data["zha"] = SimpleNamespace(gateway_proxy=SimpleNamespace())
+    _device(hass, "zha", "plug", {(dr.CONNECTION_ZIGBEE, "00:01")})
+    _loaded(hass, monkeypatch, None)
+    sent = device_map(hass, "integration")
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 0, -1, -1]
+    assert sent["links"] == []

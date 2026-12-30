@@ -197,6 +197,34 @@ describe('the sphere drawn from the home', () => {
     expect(points().array).toEqual(sphere);
   });
 
+  it('shows the colours of the networks while it rests, and not in a call or a shape', () => {
+    orb.setMap({ devices: [[0, -1, 2, 1], [0, 0, 2, 1], [1, -1, 2, 0]], links: [[0, 2]] });
+    run(1500);
+    expect([...(attribute('tinted').array as Float32Array).slice(0, 6)]).toEqual([0, 1, 1, 1, 0, 0]);
+    expect([...(attribute('tint').array as Float32Array).slice(3, 6)].map((part) => Math.round(part * 255))).toEqual([255, 176, 64]);
+    // The lines take the colours of the points they join.
+    expect(lines().geometry.getAttribute('tint')).toBe(attribute('tint'));
+    expect(lines().geometry.drawRange.count).toBe((2 + 3 + 1) * 2);
+    expect(pointUniform('own')).toBeGreaterThan(0.99);
+    expect(uniform('own')).toBe(pointUniform('own'));
+    orb.setLook('speaking');
+    run(1500);
+    expect(pointUniform('own')).toBeLessThan(0.01);
+    orb.setLook('idle');
+    run(1500);
+    expect(pointUniform('own')).toBeGreaterThan(0.99);
+    orb.showShape('house');
+    run(2500);
+    expect(pointUniform('own')).toBeLessThan(0.01);
+    orb.showShape(null);
+    run(5000);
+    expect(pointUniform('own')).toBeGreaterThan(0.99);
+    // Points of its own have none.
+    orb.setMap(null);
+    run(1000);
+    expect((attribute('tinted').array as Float32Array).some((value) => value !== 0)).toBe(false);
+  });
+
   it('changes behind a shape without going dark', () => {
     orb.setLook('speaking');
     orb.showShape('house');

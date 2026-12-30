@@ -128,13 +128,19 @@ const POINT_VERTEX = `${RIPPLE_GLSL}
   attribute float shown;
   attribute float phase;
   attribute float glow;
+  attribute vec3 tint;
+  attribute float tinted;
   uniform float time;
   uniform float dpr;
   uniform float formed;
   varying float vGlow;
   varying float vDepth;
   varying float vTwinkle;
+  varying vec3 vTint;
+  varying float vTinted;
   void main() {
+    vTint = tint;
+    vTinted = tinted;
     vec4 view = modelViewMatrix * vec4(rippled(position), 1.0);
     vDepth = ${DISTANCE} / -view.z;
     vGlow = glow * mix(shown, 1.0, formed);
@@ -147,24 +153,35 @@ const POINT_VERTEX = `${RIPPLE_GLSL}
 const POINT_FRAGMENT = `
   uniform vec3 colour;
   uniform float light;
+  uniform float own;
   varying float vGlow;
   varying float vDepth;
   varying float vTwinkle;
+  varying vec3 vTint;
+  varying float vTinted;
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     if (d > 1.0) discard;
     float halo = 0.10 * (1.0 - smoothstep(0.7, 1.0, d));
     float dot = 0.85 * min(1.0, vDepth) * (1.0 - smoothstep(0.34, 0.46, d));
     float centre = 0.45 * (1.0 - smoothstep(0.12, 0.24, d));
-    vec3 tint = mix(colour, vec3(1.0), centre / (centre + dot + 0.0001));
-    gl_FragColor = vec4(tint, (halo + dot + centre) * vTwinkle * light * vGlow);
+    // A point that stands for a device has the colour of its network while the sphere rests.
+    vec3 base = mix(colour, vTint, vTinted * own);
+    vec3 lit = mix(base, vec3(1.0), centre / (centre + dot + 0.0001));
+    gl_FragColor = vec4(lit, (halo + dot + centre) * vTwinkle * light * vGlow);
   }`;
 
 const LINE_VERTEX = `${RIPPLE_GLSL}
   attribute float glow;
+  attribute vec3 tint;
+  attribute float tinted;
   varying float vGlow;
   varying float vDepth;
+  varying vec3 vTint;
+  varying float vTinted;
   void main() {
+    vTint = tint;
+    vTinted = tinted;
     vGlow = glow;
     vec4 view = modelViewMatrix * vec4(rippled(position), 1.0);
     vDepth = ${DISTANCE} / -view.z;
@@ -176,10 +193,13 @@ const LINE_FRAGMENT = `
   uniform float links;
   uniform float spokes;
   uniform float formed;
+  uniform float own;
   varying float vGlow;
   varying float vDepth;
+  varying vec3 vTint;
+  varying float vTinted;
   void main() {
-    gl_FragColor = vec4(colour, vGlow * links * mix(spokes, 1.0, formed) * clamp(0.16 + (vDepth - 0.7) * 0.45, 0.0, 1.0));
+    gl_FragColor = vec4(mix(colour, vTint, vTinted * own), vGlow * links * mix(spokes, 1.0, formed) * clamp(0.16 + (vDepth - 0.7) * 0.45, 0.0, 1.0));
   }`;
 
 // The ambient field gives places on the screen, which are spread out here to suit their depth.
@@ -286,6 +306,8 @@ export function createOrb(
     formed: { value: 0 },
     // How much the lines of the sphere show. Less when there are very many, as in a large home.
     spokes: { value: 1 },
+    /** How far the points and lines that have a colour of their own show it, from 0 to 1. */
+    own: { value: 0 },
   };
   const material = (vertexShader: string, fragmentShader: string, its: Record<string, IUniform> = uniforms) =>
     new ShaderMaterial({
@@ -305,14 +327,22 @@ export function createOrb(
   // On the sphere a point has the size of what it stands for, and a spare one does not show. In a shape all are alike.
   const size = new BufferAttribute(Float32Array.from(cloud.sizes), 1);
   const shown = new BufferAttribute(new Float32Array(POINTS).fill(1), 1);
+  const tint = new BufferAttribute(new Float32Array(POINTS * 3), 3);
+  const tinted = new BufferAttribute(new Float32Array(POINTS), 1);
   const pointGeometry = new BufferGeometry()
     .setAttribute('position', position)
     .setAttribute('glow', glow)
     .setAttribute('size', size)
     .setAttribute('plain', new BufferAttribute(cloud.sizes, 1))
     .setAttribute('shown', shown)
+    .setAttribute('tint', tint)
+    .setAttribute('tinted', tinted)
     .setAttribute('phase', new BufferAttribute(cloud.phases, 1));
-  const lineGeometry = new BufferGeometry().setAttribute('position', position).setAttribute('glow', glow);
+  const lineGeometry = new BufferGeometry()
+    .setAttribute('position', position)
+    .setAttribute('glow', glow)
+    .setAttribute('tint', tint)
+    .setAttribute('tinted', tinted);
   const randomLines = neighbourEdges(cloud.positions);
   let sphereLines = new BufferAttribute(randomLines, 1);
   lineGeometry.setIndex(sphereLines);
@@ -398,7 +428,9 @@ export function createOrb(
     constellation.setHomes(layout?.positions ?? cloud.positions);
     (size.array as Float32Array).set(layout?.sizes ?? cloud.sizes);
     (shown.array as Float32Array).set(layout?.shown ?? new Float32Array(POINTS).fill(1));
-    size.needsUpdate = shown.needsUpdate = position.needsUpdate = true;
+    (tint.array as Float32Array).set(layout?.tints ?? new Float32Array(POINTS * 3));
+    (tinted.array as Float32Array).set(layout?.tinted ?? new Float32Array(POINTS));
+    size.needsUpdate = shown.needsUpdate = tint.needsUpdate = tinted.needsUpdate = position.needsUpdate = true;
     sphereLines = new BufferAttribute(layout?.links ?? randomLines, 1);
     uniforms.spokes.value = layout ? Math.min(1, Math.max(FAINTEST_SPOKES, (2 * FEW_SPOKES) / layout.links.length)) : 1;
     if (pairs === null) drawLines(null);
@@ -448,6 +480,8 @@ export function createOrb(
     veil = Math.min(1, Math.max(0, veil + (waiting ? -dt : dt) / SWAP_S));
     const shaped = constellation.phase !== 'sphere' && constellation.phase !== 'exiting';
     uniforms.formed.value += ((shaped ? 1 : 0) - uniforms.formed.value) * (1 - Math.exp(-5 * dt));
+    // The colours of the networks show on the sphere at rest, and give way to a call's and a shape's.
+    uniforms.own.value += ((look === 'idle' && !shaped ? 1 : 0) - uniforms.own.value) * (1 - Math.exp(-5 * dt));
 
     const moving = !constellation.resting;
     constellation.step(gap, spin);
@@ -482,6 +516,7 @@ export function createOrb(
     cloudColour = wanted();
     pulse = 0;
     uniforms.formed.value = placed ? 1 : 0;
+    uniforms.own.value = look === 'idle' && !placed ? 1 : 0;
     draw();
   }
 

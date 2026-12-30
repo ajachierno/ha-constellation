@@ -218,12 +218,26 @@ The "Sphere" option sets what the points of the sphere stand for:
 - Points of its own: a cloud of points that stand for nothing. This is the default.
 - Your devices, by integration: Home Assistant is the point in the middle. Each integration is a hub near it, and the devices of an integration fill their own part of the sphere around that hub. Lines join each device to a neighbour nearer the hub, so every line leads back to it. A device that is reached through another one, such as a light behind a bridge, is joined to that one.
 - Your devices, by room: the same, with a hub for each room and one for the devices that have no room.
+- Your devices, by network: the same, with a hub for each kind of network: Zigbee, Z-Wave, Wi-Fi and Ethernet, Bluetooth, Thread and Matter, and one for everything else.
 
 A larger point is a device with more entities. Disabled devices are left out.
 
-Shapes form the same way with all three, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub.
+With any of the three device views, each device has the colour of its network while no call is running, and a line under the sphere says which colour is which. A hub has a colour when all its devices are on the same network. During a call the sphere has the colours of the call.
 
-For this, Home Assistant gives the card a list with three numbers for each device: its group, the device it is reached through, and how many entities it has. The list holds no names and goes only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
+| Network | Colour | How a device is recognised |
+| --- | --- | --- |
+| Zigbee | Orange | ZHA and deCONZ devices, devices with a Zigbee address, and the devices behind a Hue bridge |
+| Z-Wave | Blue | Z-Wave JS devices |
+| Wi-Fi and Ethernet | Green | Devices with a network address |
+| Bluetooth | Purple | Devices with a Bluetooth address, and Bluetooth integrations |
+| Thread and Matter | Pink | Matter and Thread devices |
+| Everything else | The sphere's colour | Services, helpers, cloud accounts and devices Home Assistant knows no address of |
+
+The sphere also draws the mesh where Home Assistant knows it. A Z-Wave device is joined to the last repeater of the route it was last reached by, or to the controller when it is reached directly. A Zigbee device of ZHA is joined to its parent, or to the coordinator when ZHA has not yet scanned its neighbours, and routers that hear each other well are joined too. A device whose parent is in another room or integration keeps its own place and gets a line to that parent. Zigbee2MQTT devices arrive over MQTT without their mesh, and Wi-Fi and Bluetooth devices are not joined to an access point or a proxy.
+
+Shapes form the same way with all four, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub. A sphere drawn from a mesh shows it as it was when the dashboard loaded.
+
+For this, Home Assistant gives the card a list with four numbers for each device: its group, the device it is reached through, how many entities it has, and a number from 0 to 5 for its kind of network. With it comes a list of pairs of devices that hear each other in a mesh. The lists hold no names and no addresses and goes only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
 
 ## Privacy
 
@@ -254,7 +268,7 @@ What OpenRouter and OpenAI keep, and for how long, is set by their privacy polic
 
 Two things outside Constellation's own code also use the internet. If you install or update through HACS, HACS downloads the files from GitHub. And Home Assistant itself has its own connections, which this integration does not change.
 
-With the sphere drawn from your devices, Home Assistant sends the card in your browser a list of numbers that says how your devices are grouped, with no names in it. That list stays between Home Assistant and the card, and is not sent to OpenRouter or anyone else.
+With the sphere drawn from your devices, Home Assistant sends the card in your browser a list of numbers that says how your devices are grouped and joined and what kind of network each is on, with no names or addresses in it. That list stays between Home Assistant and the card, and is not sent to OpenRouter or anyone else.
 
 Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
 
