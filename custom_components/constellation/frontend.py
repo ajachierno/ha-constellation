@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -66,8 +67,7 @@ async def _async_add_resource(hass: HomeAssistant) -> None:
         )
         return
 
-    # A new version needs a new URL, or browsers keep the old file.
-    url = f"{CARD_URL}?v={async_get_loaded_integration(hass, DOMAIN).version}"
+    url = await async_card_url(hass)
     wanted = {"res_type": "module", "url": url}
     items = _card_items(resources)
     if not items:
@@ -79,6 +79,19 @@ async def _async_add_resource(hass: HomeAssistant) -> None:
         await resources.async_update_item(first["id"], wanted)
     for item in extra:
         await resources.async_delete_item(item["id"])
+
+
+async def async_card_url(hass: HomeAssistant) -> str:
+    """The address dashboards load the card from.
+
+    A new file needs a new address, or browsers keep the old one. The version
+    says so for a release, and the file's own hash for anything in between.
+    """
+    digest = await hass.async_add_executor_job(
+        lambda: hashlib.sha256(CARD_FILE.read_bytes()).hexdigest()[:8]
+    )
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    return f"{CARD_URL}?v={version}-{digest}"
 
 
 async def _async_storage_resources(

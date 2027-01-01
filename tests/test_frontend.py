@@ -1,5 +1,6 @@
 """Serving the card and registering it with the dashboards."""
 
+import hashlib
 import logging
 
 import pytest
@@ -11,6 +12,7 @@ from homeassistant.loader import async_get_loaded_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.constellation import frontend
 from custom_components.constellation.const import CARD_URL, DOMAIN
 
 pytestmark = pytest.mark.usefixtures("integration")
@@ -40,8 +42,13 @@ def _resources(hass: HomeAssistant) -> list[dict]:
     return hass.data[LOVELACE_DATA].resources.async_items()
 
 
+def _card_hash() -> str:
+    return hashlib.sha256(frontend.CARD_FILE.read_bytes()).hexdigest()[:8]
+
+
 def _current_url(hass: HomeAssistant) -> str:
-    return f"{CARD_URL}?v={async_get_loaded_integration(hass, DOMAIN).version}"
+    version = async_get_loaded_integration(hass, DOMAIN).version
+    return f"{CARD_URL}?v={version}-{_card_hash()}"
 
 
 def _our_records(caplog, level: int) -> list[logging.LogRecord]:
@@ -89,8 +96,26 @@ async def test_reload_after_an_update(
     assert entry.state is ConfigEntryState.LOADED
     (after,) = _resources(hass)
     assert after["id"] == before["id"]
-    assert after["url"] == f"{CARD_URL}?v=99.0.0"
+    assert after["url"] == f"{CARD_URL}?v=99.0.0-{_card_hash()}"
     await _assert_card_is_served(hass_client)
+
+
+async def test_a_changed_card_file_gets_a_new_address(
+    hass: HomeAssistant, tmp_path, monkeypatch
+):
+    entry = await _add_entry(hass)
+    (before,) = _resources(hass)
+
+    changed = tmp_path / "constellation-card.js"
+    changed.write_text("// another build of the card")
+    monkeypatch.setattr(frontend, "CARD_FILE", changed)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    (after,) = _resources(hass)
+    assert after["id"] == before["id"]
+    assert after["url"] != before["url"]
+    assert after["url"] == _current_url(hass)
 
 
 @pytest.mark.parametrize("url", [CARD_URL, f"{CARD_URL}?v=0.0.1"])
