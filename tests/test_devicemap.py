@@ -84,6 +84,30 @@ def test_names_stay_in_home_assistant(hass: HomeAssistant, home):
         )
 
 
+def test_names_come_only_when_asked_for(hass: HomeAssistant, home):
+    by_room = device_map(hass, "room", names=True)
+    assert by_room["names"] == ["Bridge", "Light one", "Light two", "Speaker"]
+    assert by_room["groups"] == ["No room", "Kitchen"]
+    by_network = device_map(hass, "network", names=True)
+    assert set(by_network["groups"]) <= {
+        "Everything else",
+        "Zigbee",
+        "Z-Wave",
+        "Wi-Fi and Ethernet",
+        "Bluetooth",
+        "Thread and Matter",
+    }
+    assert device_map(hass, "integration", names=True)["groups"] == ["lights", "sound"]
+    assert "names" not in device_map(hass, "room")
+    assert "groups" not in device_map(hass, "room")
+
+
+def test_a_long_name_is_cut(hass: HomeAssistant, home):
+    dr.async_get(hass).async_update_device(home["speaker"].id, name_by_user="x" * 200)
+    sent = device_map(hass, "room", names=True)
+    assert max(len(name) for name in sent["names"]) == devicemap.MAX_NAME
+
+
 def test_disabled_devices_and_entities_are_left_out(hass: HomeAssistant, home):
     dr.async_get(hass).async_update_device(
         home["speaker"].id, disabled_by=dr.DeviceEntryDisabler.USER
@@ -154,6 +178,13 @@ async def test_card_gets_the_map_only_when_asked_for_and_allowed(
     assert sorted(row[2] for row in devices) == [1, 2, 3, 5]
     other = await hass_ws_client(hass, hass_read_only_access_token)
     assert await sphere(other) is None
+    assert "names" not in await sphere(await hass_ws_client(hass))
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "constellation/info", "names": True})
+    named = (await client.receive_json(timeout=5))["result"]["sphere"]
+    assert len(named["names"]) == len(named["devices"])
+    await other.send_json_auto_id({"type": "constellation/info", "names": True})
+    assert (await other.receive_json(timeout=5))["result"]["sphere"] is None
 
 
 def _device(hass, domain, name, connections=(), via=None):

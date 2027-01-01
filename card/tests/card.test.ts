@@ -1,17 +1,20 @@
 // @vitest-environment happy-dom
 /** The card in a page, with a pretend Home Assistant, pretend audio and a sphere that notes what it is told. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Look, RGB } from '../src/core';
+import type { Look, RGB, Sight } from '../src/core';
 import { FakeAudioContext, makeHass, settle, speech, stubAudio, type FakeHass, type Microphone } from './fakes';
 
 vi.mock('../src/mic-url', () => ({ micWorkletUrl: () => 'blob:worklet' }));
 
 type Told = {
   canvas: HTMLCanvasElement;
-  options: { accent: RGB; reducedMotion: boolean; shapes: boolean; map?: unknown };
+  options: { accent: RGB; reducedMotion: boolean; shapes: boolean; map?: unknown; onSight?: (sight: Sight) => void };
   looks: Look[];
   shapes: (string | null)[];
   sizes: [number, number][];
+  zooms: number[];
+  turns: [number, number][];
+  holds: boolean[];
   accents: RGB[];
   maps: unknown[];
   meters: unknown;
@@ -25,7 +28,7 @@ vi.mock('../src/core', async (load) => {
   const core = await load<typeof import('../src/core')>();
   const createOrb: typeof core.createOrb = (canvas, options) => {
     if (realOrb) return core.createOrb(canvas, options);
-    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], accents: [], maps: [], meters: null, disposed: 0 };
+    const told: Told = { canvas, options, looks: [], shapes: [], sizes: [], zooms: [], turns: [], holds: [], accents: [], maps: [], meters: null, disposed: 0 };
     orbs.push(told);
     return {
       setLook: (look) => {
@@ -37,6 +40,9 @@ vi.mock('../src/core', async (load) => {
       setAccent: (accent) => void told.accents.push(accent),
       setMap: (map) => void told.maps.push(map),
       resize: (width, height) => void told.sizes.push([width, height]),
+      zoomBy: (factor) => void told.zooms.push(factor),
+      turn: (across, down) => void told.turns.push([across, down]),
+      hold: (held) => void told.holds.push(held),
       dispose: () => void (told.disposed += 1),
     };
   };
@@ -637,6 +643,109 @@ describe('the sphere', () => {
   });
 });
 
+describe('looking round the sphere', () => {
+  const sphere = { devices: [[0, -1, 2, 1]], names: ['Lamp'], groups: ['Zigbee'] };
+  const pointer = (card: Card, type: string, x: number, y: number, id = 1) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    button(card).dispatchEvent(Object.assign(event, { pointerId: id, clientX: x, clientY: y, button: 0, pointerType: 'mouse' }));
+  };
+  const wheel = (card: Card, deltaY: number) => {
+    const event = Object.assign(new Event('wheel', { bubbles: true, cancelable: true }), { deltaY, deltaMode: 0 });
+    button(card).dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const sight = (zoom: number): Sight => ({ places: new Float32Array(4), named: new Int32Array(1), nodes: 0, clear: 1, zoom });
+  const explorer = async () => {
+    hass = makeHass({ configured: true, can_start: true, version: '0.1.0', sphere });
+    const card = await make({ explore: true, size: 'xlarge' });
+    await settle();
+    return card;
+  };
+
+  it('asks for the names with the map, and only when it is switched on', async () => {
+    const card = await explorer();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info', names: true });
+    expect(orb().maps).toEqual([sphere]);
+    expect(orb().options.onSight).toBeTypeOf('function');
+    expect(card.shadowRoot!.querySelectorAll('canvas')).toHaveLength(2);
+    expect(button(card).classList.contains('explore')).toBe(true);
+    expect(line(card)).toBe('Tap to talk. Scroll or pinch to zoom in, drag to turn.');
+    expect(card.getCardSize()).toBe(13);
+
+    const plain = await make();
+    await settle();
+    expect(orb().options.onSight).toBeUndefined();
+    expect(plain.shadowRoot!.querySelectorAll('canvas')).toHaveLength(1);
+    pointer(plain, 'pointerdown', 10, 10);
+    pointer(plain, 'pointermove', 90, 10);
+    expect(wheel(plain, -100)).toBe(false);
+    expect(orb().turns).toEqual([]);
+    expect(orb().zooms).toEqual([]);
+  });
+
+  it('asks again, and makes the sphere again, when it is switched on later', async () => {
+    const card = await make();
+    await settle();
+    const first = orbs.length;
+    hass.callWS.mockClear();
+    card.setConfig({ type: 'custom:constellation-card', explore: true });
+    await settle();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info', names: true });
+    expect(orbs.length).toBe(first + 1);
+    expect(orb().options.onSight).toBeTypeOf('function');
+  });
+
+  it('turns with a drag, which is no tap', async () => {
+    const card = await explorer();
+    pointer(card, 'pointerdown', 100, 100);
+    expect(orb().holds).toEqual([true]);
+    pointer(card, 'pointermove', 102, 100);
+    expect(orb().turns).toEqual([]);
+    pointer(card, 'pointermove', 130, 110);
+    expect(orb().turns).toEqual([[28, 10]]);
+    pointer(card, 'pointerup', 130, 110);
+    expect(orb().holds).toEqual([true, false]);
+    button(card).click();
+    await settle();
+    expect(orb().looks.at(-1)).toBe('idle');
+    // The next tap is one.
+    pointer(card, 'pointerdown', 100, 100);
+    pointer(card, 'pointerup', 100, 100);
+    button(card).click();
+    await settle();
+    expect(orb().looks.at(-1)).not.toBe('idle');
+    // A call is not for looking round.
+    pointer(card, 'pointerdown', 100, 100);
+    pointer(card, 'pointermove', 180, 100);
+    expect(orb().turns).toHaveLength(1);
+    expect(wheel(card, -100)).toBe(false);
+  });
+
+  it('zooms with the wheel and with two fingers', async () => {
+    const card = await explorer();
+    expect(wheel(card, -100)).toBe(true);
+    expect(orb().zooms[0]).toBeCloseTo(Math.exp(0.16), 6);
+    // At no zoom, scrolling down is left to the page.
+    expect(wheel(card, 100)).toBe(false);
+    orb().options.onSight!(sight(2));
+    expect(button(card).classList.contains('zoomed')).toBe(true);
+    expect(wheel(card, 100)).toBe(true);
+    expect(orb().zooms[1]).toBeCloseTo(Math.exp(-0.16), 6);
+    orb().options.onSight!(sight(1));
+    expect(button(card).classList.contains('zoomed')).toBe(false);
+
+    pointer(card, 'pointerdown', 100, 100, 1);
+    pointer(card, 'pointerdown', 200, 100, 2);
+    pointer(card, 'pointermove', 300, 100, 2);
+    expect(orb().zooms.at(-1)).toBeCloseTo(2, 6);
+    expect(orb().turns).toEqual([]);
+    pointer(card, 'pointerup', 300, 100, 2);
+    expect(orb().holds).toEqual([true, true]);
+    pointer(card, 'pointercancel', 100, 100, 1);
+    expect(orb().holds).toEqual([true, true, false]);
+  });
+});
+
 describe('sounds', () => {
   it('are made at the volume of the card', async () => {
     await calling({ sounds: 'high' });
@@ -705,13 +814,13 @@ describe('the settings', () => {
     expect(card.getCardSize()).toBeGreaterThan(medium);
   });
 
-  it('offers exactly the six options in the visual editor, each with a label and its default', () => {
+  it('offers exactly the seven options in the visual editor, each with a label and its default', () => {
     expect(ConstellationCard.getStubConfig()).toEqual({});
     const { schema, computeLabel, assertConfig } = ConstellationCard.getConfigForm();
-    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds', 'background']);
+    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds', 'background', 'explore']);
     for (const field of schema) expect(computeLabel(field)).toMatch(/^[A-Z]/);
     const defaults = Object.fromEntries(schema.map((field) => [field.name, 'default' in field ? field.default : undefined]));
-    expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low' });
+    expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low', explore: false });
     // The colour field only knows the three numbers, so a name is left to the code editor.
     expect(() => assertConfig({ type: 'custom:constellation-card', accent: 'teal' })).toThrow();
     expect(() => assertConfig({ type: 'custom:constellation-card', accent: [1, 2, 3] })).not.toThrow();

@@ -2,8 +2,9 @@
 import type { CallPhase } from './callphase';
 import { reasonOf, startCall, unavailableReason, type HomeAssistant } from './client';
 import { checkConfig, configForm, SIZES, type CardConfig } from './config';
-import { createOrb, type Look, type Meters, type Orb, type RGB } from './core';
+import { createOrb, type Look, type Meters, type Orb, type RGB, type Sight } from './core';
 import { PROTOCOL_COLOURS, protocolsOf, type DeviceMap } from './devicemap';
+import { createNames } from './names';
 import { createSounds } from './sounds';
 import { LINKS, MESSAGES, messageFor, PHASE_LABELS, PROTOCOLS, TEXT, type Message } from './strings';
 
@@ -21,6 +22,10 @@ const CALM_ENDS = new Set(['user', 'silence', 'max_length', 'daily_limit', 'repl
 /** The theme's main colour, or Home Assistant's own. */
 const THEME_COLOUR = 'var(--primary-color, rgb(3, 169, 244))';
 const PLAIN: RGB = [3, 169, 244];
+/** A pointer that has moved this many pixels is turning the sphere, and what follows is no tap. */
+const DRAG_PX = 5;
+/** How much one notch of a mouse wheel zooms, as the power of e for each pixel scrolled. */
+const WHEEL_ZOOM = 0.0016;
 
 const STYLES = `
   :host { display: block; height: 100%; }
@@ -42,6 +47,10 @@ const STYLES = `
   button:disabled { cursor: default; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -4px; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  canvas.names { pointer-events: none; }
+  button.explore { cursor: grab; touch-action: pan-y; }
+  button.explore.zoomed { touch-action: none; }
+  button.explore.held { cursor: grabbing; }
   .pill {
     position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
     padding: 5px 14px 5px 10px; border: 1px solid var(--primary-color); border-radius: 999px; white-space: nowrap;
@@ -99,6 +108,14 @@ export class ConstellationCard extends HTMLElement {
   private observers: { disconnect(): void }[] = [];
   private size = { width: 0, height: 0 };
   private inView = true;
+  /** The names beside the points, on a sphere that can be looked round. */
+  private names: ReturnType<typeof createNames> | null = null;
+  /** The pointers now down on the sphere, and where each last was. */
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  /** How far the pointer has gone since it came down, and whether that made it a drag. */
+  private dragged = 0;
+  private wasDrag = false;
+  private zoomed = false;
 
   private readonly titleLine: HTMLElement;
   private readonly button: HTMLButtonElement;
@@ -127,6 +144,12 @@ export class ConstellationCard extends HTMLElement {
     this.link = root.querySelector('a')!;
     this.probe = root.querySelector('.probe')!;
     this.button.addEventListener('click', () => this.safely(() => this.tap()));
+    this.button.addEventListener('pointerdown', (event) => this.safely(() => this.pointerDown(event)));
+    this.button.addEventListener('pointermove', (event) => this.safely(() => this.pointerMove(event)));
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      this.button.addEventListener(type, (event) => this.safely(() => this.pointerUp(event)));
+    }
+    this.button.addEventListener('wheel', (event) => this.safely(() => this.wheel(event)), { passive: false });
     this.link.addEventListener('click', (event) => this.safely(() => this.follow(event)));
   }
 
@@ -141,9 +164,15 @@ export class ConstellationCard extends HTMLElement {
         this.dropSounds();
         if (this.call) this.readySounds();
       }
+      if (!config.explore !== !before.explore) {
+        // The names come with the map, which is asked for again.
+        this.info = null;
+        this.pointers.clear();
+        this.ask();
+      }
       if (this.isConnected) {
-        // Whether shapes form is fixed when the sphere is made.
-        if (config.shapes !== before.shapes) this.showOrb();
+        // Whether shapes form, and whether names are written, is fixed when the sphere is made.
+        if (config.shapes !== before.shapes || !config.explore !== !before.explore) this.showOrb();
         else if (!same(config.accent, before.accent)) this.orb?.setAccent(this.accent());
       }
       this.render();
@@ -233,7 +262,10 @@ export class ConstellationCard extends HTMLElement {
   // Calls
 
   private tap(): void {
-    if (this.inEditor || !this.home) return;
+    // The end of a drag is no tap.
+    const drag = this.wasDrag;
+    this.wasDrag = false;
+    if (drag || this.inEditor || !this.home) return;
     if (this.call) this.call.stop();
     else if (!this.obstacle()) this.start(this.home);
   }
@@ -315,7 +347,7 @@ export class ConstellationCard extends HTMLElement {
     if (this.asking || this.inEditor || !this.home || this.info?.can_start) return;
     clearTimeout(this.askLater);
     this.asking = true;
-    this.home.callWS<Info>({ type: 'constellation/info' }).then(
+    this.home.callWS<Info>({ type: 'constellation/info', ...(this.config.explore ? { names: true } : {}) }).then(
       (info) => this.learn(info),
       // With any other error it stays unknown, and a tap finds out what is wrong.
       (error) => this.learn(reasonOf(error) === 'not_configured' ? { configured: false, can_start: false } : this.info),
@@ -377,7 +409,9 @@ export class ConstellationCard extends HTMLElement {
       .join('');
     if (this.legendShows !== legend) this.legend.innerHTML = this.legendShows = legend;
     this.legend.hidden = !legend;
-    this.say(this.call ? PHASE_LABELS[this.phase ?? 'connecting'] : (message?.text ?? TEXT.idle));
+    const exploring = !!this.config.explore && !this.inEditor;
+    this.button.classList.toggle('explore', exploring);
+    this.say(this.call ? PHASE_LABELS[this.phase ?? 'connecting'] : (message?.text ?? (exploring ? TEXT.explore : TEXT.idle)));
     this.line.classList.toggle('quiet', !this.call && !message);
     this.showLink(message);
     this.orb?.setLook(this.look());
@@ -419,12 +453,17 @@ export class ConstellationCard extends HTMLElement {
     // A canvas serves one sphere only.
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
-    this.button.replaceChildren(canvas, this.pill);
+    const over = this.config.explore ? document.createElement('canvas') : null;
+    over?.setAttribute('aria-hidden', 'true');
+    over?.classList.add('names');
+    this.button.replaceChildren(...(over ? [canvas, over] : [canvas]), this.pill);
+    this.names = over && createNames(over);
     this.orb = createOrb(canvas, {
       accent: this.accent(),
       reducedMotion: this.motion?.matches ?? false,
       shapes: this.config.shapes !== false,
       map: this.map,
+      ...(over ? { onSight: (sight: Sight) => this.see(sight) } : {}),
     });
     this.orb.setMeters(this.meters);
     if (this.observers.length) this.fit();
@@ -434,6 +473,77 @@ export class ConstellationCard extends HTMLElement {
     this.button.replaceChildren(this.pill);
     this.orb?.dispose();
     this.orb = null;
+    this.names = null;
+    this.zoomed = false;
+    this.button.classList.remove('zoomed', 'held');
+  }
+
+  // Looking round the sphere
+
+  private see(sight: Sight): void {
+    if (this.zoomed !== sight.zoom > 1.01) this.button.classList.toggle('zoomed', (this.zoomed = sight.zoom > 1.01));
+    this.names?.draw(sight, this.map);
+  }
+
+  private exploring(): boolean {
+    return !!this.config.explore && !this.inEditor && !this.call;
+  }
+
+  private pointerDown(event: PointerEvent): void {
+    if (!this.exploring() || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (!this.pointers.size) {
+      this.dragged = 0;
+      this.wasDrag = false;
+    }
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    this.orb?.hold(true);
+    this.button.classList.add('held');
+  }
+
+  private pointerMove(event: PointerEvent): void {
+    const last = this.pointers.get(event.pointerId);
+    if (!last) return;
+    const across = event.clientX - last.x;
+    const down = event.clientY - last.y;
+    const others = [...this.pointers].filter(([id]) => id !== event.pointerId).map(([, at]) => at);
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    this.dragged += Math.abs(across) + Math.abs(down);
+    if (this.dragged < DRAG_PX) return;
+    if (!this.wasDrag) {
+      this.wasDrag = true;
+      // From here on the moves come to the button wherever the pointer goes.
+      try {
+        this.button.setPointerCapture(event.pointerId);
+      } catch {
+        // A pointer that has already gone.
+      }
+    }
+    const other = others[0];
+    if (other) {
+      // Two fingers: the sphere grows with the distance between them.
+      const before = Math.hypot(last.x - other.x, last.y - other.y);
+      const after = Math.hypot(event.clientX - other.x, event.clientY - other.y);
+      if (before > 0 && after > 0) this.orb?.zoomBy(after / before);
+    } else {
+      this.orb?.turn(across, down);
+    }
+  }
+
+  private pointerUp(event: PointerEvent): void {
+    if (!this.pointers.delete(event.pointerId) || this.pointers.size) return;
+    this.orb?.hold(false);
+    this.button.classList.remove('held');
+    // A cancelled pointer is followed by no click that could use this up.
+    if (event.type === 'pointercancel') this.wasDrag = false;
+  }
+
+  private wheel(event: WheelEvent): void {
+    if (!this.exploring()) return;
+    // At no zoom, scrolling down goes on down the page.
+    if (event.deltaY > 0 && !this.zoomed) return;
+    event.preventDefault();
+    const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    this.orb?.zoomBy(Math.exp(-pixels * WHEEL_ZOOM));
   }
 
   /** Makes the sounds ready to be heard, if the card has any. */
@@ -452,6 +562,10 @@ export class ConstellationCard extends HTMLElement {
   /** The sphere rests while it has no size, which is also how it is told that nobody can see it. */
   private fit(): void {
     const { width, height } = this.inView ? this.size : { width: 0, height: 0 };
+    if (this.names && width && height) {
+      const parts = /^rgba?\(([^)]+)\)$/.exec(getComputedStyle(this.button).color)?.[1]?.split(/[ ,/]+/);
+      this.names.resize(width, height, parts && parts.length >= 3 ? parts.slice(0, 3).join(', ') : '225, 225, 225');
+    }
     this.orb?.resize(width, height);
   }
 

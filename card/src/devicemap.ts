@@ -17,8 +17,23 @@ import { seeded } from './shapes/shape';
  * reached through or -1, how many entities it has, and the network it is on.
  */
 export type MapDevice = readonly [group: number, parent: number, entities: number, protocol?: number];
-/** `links` are pairs of devices of a mesh that hear each other. */
-export type DeviceMap = { devices: readonly MapDevice[]; links?: readonly (readonly [number, number])[] };
+/**
+ * `links` are pairs of devices of a mesh that hear each other. `names` has the name of each device and `groups`
+ * that of each group, for a card that writes them beside the points.
+ */
+export type DeviceMap = {
+  devices: readonly MapDevice[];
+  links?: readonly (readonly [number, number])[];
+  names?: readonly (string | null)[];
+  groups?: readonly (string | null)[];
+};
+
+/** What a point stands for when it is not a device: Home Assistant, or the hub that the smallest groups share. */
+export const HOME = -1;
+export const SHARED_HUB = -2;
+/** The hub of a group, and back. */
+export const hubOf = (group: number) => -3 - group;
+export const groupOfHub = (named: number) => -3 - named;
 
 /** The networks a device can be on, by the number the integration sends, and the colour of each. 0 is none of them. */
 export const PROTOCOL_COLOURS: Readonly<Record<number, readonly [number, number, number]>> = {
@@ -43,6 +58,8 @@ export type Layout = {
   tinted: Float32Array;
   /** How many points stand for something: Home Assistant, the hubs and the devices. */
   nodes: number;
+  /** What each of those stands for: the place of a device in the list, `HOME`, `SHARED_HUB` or `hubOf` a group. */
+  named: Int32Array;
 };
 
 /** More groups than this share the last hub. */
@@ -197,6 +214,7 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
   const tints = new Float32Array(count * 3);
   const tinted = new Float32Array(count);
   const links: number[] = [];
+  const named = new Int32Array(count).fill(HOME);
   /** The point each device is drawn as. */
   const pointOf = new Int32Array(given.length).fill(-1);
   let nodes = 0;
@@ -216,8 +234,11 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
     Math.hypot(positions[a * 3]! - positions[b * 3]!, positions[a * 3 + 1]! - positions[b * 3 + 1]!, positions[a * 3 + 2]! - positions[b * 3 + 2]!);
   const deviceSize = (i: number) => 0.7 + Math.min(1, Math.sqrt(entities[i]!) * 0.16);
   /** A device reached through another sits beside it, a little further out, and is joined to it. */
-  const device = (i: number, dir: V3, radius: number, from: number): number =>
-    (pointOf[i] = add(dir, radius, deviceSize(i), from, protocolOf(given[i]!)));
+  const device = (i: number, dir: V3, radius: number, from: number): number => {
+    const point = (pointOf[i] = add(dir, radius, deviceSize(i), from, protocolOf(given[i]!)));
+    named[point] = i;
+    return point;
+  };
   /**
    * A device reached through another sits beside it, a little further out, and is joined to it.
    * Where very many are reached through one, as with the stick of a mesh, they spread through the group.
@@ -246,6 +267,8 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
       0,
       members.every((i) => protocolOf(given[i]!) === first) ? first : 0,
     );
+    const group = groupOf[list[0]!]!;
+    named[hub] = list.every((i) => groupOf[i] === group) ? hubOf(group) : SHARED_HUB;
     // Those that others are reached through go in the middle of the group, where there is room round them.
     const ordered = [...list].sort((a, b) => (children.get(b)?.length ?? 0) - (children.get(a)?.length ?? 0) || a - b);
     // The group fills its part of the sphere from near the middle to the outside, like a cloud and not a shell.
@@ -294,5 +317,5 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
     positions.set([positions[on]!, positions[on + 1]!, positions[on + 2]!], i * 3);
     sizes[i] = 1;
   }
-  return { positions, sizes, shown, links: Uint16Array.from(links), tints, tinted, nodes };
+  return { positions, sizes, shown, links: Uint16Array.from(links), tints, tinted, nodes, named };
 }

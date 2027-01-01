@@ -3,6 +3,7 @@ import type * as Three from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let scene: Three.Scene;
+let camera: Three.PerspectiveCamera;
 let renders = 0;
 /** What the renderer was told, in order. */
 let told: string[] = [];
@@ -19,8 +20,9 @@ vi.mock('three', async (load) => ({
       expect(style).toBe(false);
       size = [width, height];
     }
-    render(drawn: Three.Scene): void {
+    render(drawn: Three.Scene, through: Three.PerspectiveCamera): void {
       scene = drawn;
+      camera = through;
       renders += 1;
     }
     dispose(): void {
@@ -584,5 +586,95 @@ describe('with reduced motion', () => {
     hide(false);
     expect(renders).toBe(before + 1);
     expect(uniform('colour').y).toBeCloseTo(235 / 255, 5);
+  });
+});
+
+describe('looking round the sphere', () => {
+  /** How many times narrower the view is than at no zoom, in a canvas of 900 by 900. */
+  const zoomed = () => 900 / (2 * 288 * 2.6) / Math.tan((camera.fov * Math.PI) / 360);
+
+  it('zooms in by narrowing the view, as far as a limit, and shows a call at the full size', () => {
+    orb = make();
+    run(100);
+    expect(zoomed()).toBeCloseTo(1, 3);
+    orb.zoomBy(3);
+    run(1500);
+    expect(zoomed()).toBeCloseTo(3, 2);
+    orb.zoomBy(100);
+    run(2000);
+    expect(zoomed()).toBeCloseTo(9, 2);
+    orb.zoomBy(0.001);
+    run(2000);
+    expect(zoomed()).toBeCloseTo(1, 3);
+    for (const factor of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) orb.zoomBy(factor);
+    run(1000);
+    expect(zoomed()).toBeCloseTo(1, 3);
+    orb.zoomBy(4);
+    run(1500);
+    orb.setLook('speaking');
+    run(1500);
+    expect(zoomed()).toBeCloseTo(1, 3);
+    // It does not jump back in when the call is over.
+    orb.setLook('idle');
+    run(1500);
+    expect(zoomed()).toBeCloseTo(1, 3);
+  });
+
+  it('turns with a drag, and does not turn by itself while it is held or zoomed in', () => {
+    orb = make();
+    run(500);
+    const upright = group().rotation.x;
+    orb.hold(true);
+    run(2500);
+    const still = group().rotation.y;
+    run(1000);
+    expect(group().rotation.y - still).toBeLessThan(0.002);
+    // The sphere is 288 pixels in radius, so its front goes with the pointer.
+    orb.turn(90, 0);
+    run(16);
+    expect(group().rotation.y - still).toBeCloseTo(90 / 288, 2);
+    orb.turn(0, 100_000);
+    run(16);
+    expect(group().rotation.x - upright).toBeCloseTo(1.4, 3);
+    orb.turn(Number.NaN, 5);
+    run(16);
+    expect(group().rotation.x - upright).toBeCloseTo(1.4, 3);
+    // Let go, it stands up again and turns as before.
+    orb.hold(false);
+    run(4000);
+    expect(group().rotation.x - upright).toBeCloseTo(0, 3);
+    const before = group().rotation.y;
+    run(1000);
+    expect(group().rotation.y - before).toBeGreaterThan(0.05);
+    orb.zoomBy(2);
+    run(3000);
+    const zoomedIn = group().rotation.y;
+    run(1000);
+    expect(group().rotation.y - zoomedIn).toBeLessThan(0.002);
+  });
+
+  it('says where the points of the home are, while the sphere shows them', () => {
+    const seen: { nodes: number; clear: number; x: number; y: number; named: number[] }[] = [];
+    orb = make({
+      map: { devices: [[0, -1, 2, 1], [0, 0, 2, 1]] },
+      onSight: (sight) =>
+        seen.push({ nodes: sight.nodes, clear: sight.clear, x: sight.places[0]!, y: sight.places[1]!, named: [...sight.named.slice(0, sight.nodes)] }),
+    });
+    run(1500);
+    const last = seen.at(-1)!;
+    expect(last.nodes).toBe(4);
+    expect(last.clear).toBeGreaterThan(0.99);
+    // Home Assistant is in the middle of the canvas.
+    expect(last.x).toBeCloseTo(450, 3);
+    expect(last.y).toBeCloseTo(450, 3);
+    expect(last.named).toEqual([-1, -3, 0, 1]);
+    orb.setLook('speaking');
+    run(1500);
+    expect(seen.at(-1)!.nodes).toBe(0);
+    // Points of its own have no names.
+    orb.setLook('idle');
+    orb.setMap(null);
+    run(2000);
+    expect(seen.at(-1)!.nodes).toBe(0);
   });
 });

@@ -20,6 +20,11 @@ export const TEXT = {
   /** On the button that shows where to tap. */
   talk: 'Talk',
   hangUp: 'End call',
+  /** Under a sphere that can be looked round. */
+  explore: 'Tap to talk. Scroll or pinch to zoom in, drag to turn.',
+  /** What the points in the middle of the sphere are called. */
+  home: 'Home Assistant',
+  sharedHub: 'Smaller groups',
 };
 
 /** The networks the devices of the sphere are on, by the number the integration sends for each. */
@@ -91,7 +96,8 @@ export const SETTINGS = {
   sounds: 'Sounds',
   background: 'Background',
   backgrounds: { black: 'Black', theme: 'Colour of the theme' },
-  sizes: { small: 'Small', medium: 'Medium', large: 'Large' },
+  explore: 'Zoom in and turn the sphere, with the names of your devices',
+  sizes: { small: 'Small', medium: 'Medium', large: 'Large', xlarge: 'Extra large' },
   volumes: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' },
   accentByName: 'The visual editor only takes a colour as red, green and blue. Use the code editor for any other.',
   notOneOf: (name: string, options: readonly string[]) => `"${name}" has to be one of: ${options.join(', ')}`,

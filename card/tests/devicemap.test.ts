@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createConstellation } from '../src/constellation';
-import { isDeviceMap, layoutMap, MOST_HUBS, PROTOCOL_COLOURS, protocolsOf, type MapDevice } from '../src/devicemap';
+import { groupOfHub, HOME, hubOf, isDeviceMap, layoutMap, MOST_HUBS, PROTOCOL_COLOURS, protocolsOf, SHARED_HUB, type MapDevice } from '../src/devicemap';
 import { SHAPES } from '../src/shapes/index';
 
 const COUNT = 1100;
@@ -235,5 +235,23 @@ describe('shapes from a home of any size', () => {
     cloud.end();
     for (let t = 0; t < 6; t += 0.016) cloud.step(0.016, 0.1);
     expect([...cloud.positions]).toEqual([...a.positions]);
+  });
+});
+
+describe('what each point stands for', () => {
+  it('is Home Assistant, the hub of a group, or a device, each once', () => {
+    const layout = layoutMap({ devices: [[0, -1, 2], [0, 0, 2], [7, -1, 2]] }, COUNT)!;
+    const named = [...layout.named.slice(0, layout.nodes)];
+    expect(named[0]).toBe(HOME);
+    expect([...named].sort((a, b) => a - b)).toEqual([hubOf(7), hubOf(0), HOME, 0, 1, 2]);
+    expect(groupOfHub(hubOf(7))).toBe(7);
+  });
+
+  it('says so of the hub that the smallest groups share', () => {
+    const layout = layoutMap({ devices: home(400, 60) }, COUNT)!;
+    const named = [...layout.named.slice(0, layout.nodes)];
+    expect(named.filter((what) => what === SHARED_HUB)).toHaveLength(1);
+    expect(named.filter((what) => what <= hubOf(0))).toHaveLength(MOST_HUBS - 1);
+    expect(new Set(named.filter((what) => what >= 0)).size).toBe(400);
   });
 });

@@ -90,7 +90,9 @@ def async_register(hass: HomeAssistant) -> None:
 
 
 @callback
-@websocket_api.websocket_command({vol.Required("type"): "constellation/info"})
+@websocket_api.websocket_command(
+    {vol.Required("type"): "constellation/info", vol.Optional("names"): bool}
+)
 def ws_info(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -106,7 +108,9 @@ def ws_info(
             "configured": entry is not None,
             "can_start": can_start,
             # What the card draws its sphere from. It goes no further than the card.
-            "sphere": device_map(hass, sphere) if sphere else None,
+            "sphere": (
+                device_map(hass, sphere, bool(msg.get("names"))) if sphere else None
+            ),
             "version": str(async_get_loaded_integration(hass, DOMAIN).version),
         },
     )

@@ -8,6 +8,7 @@ export const SIZES = {
   small: { height: 150, units: 4, rows: 3 },
   medium: { height: 230, units: 6, rows: 4 },
   large: { height: 340, units: 8, rows: 6 },
+  xlarge: { height: 600, units: 13, rows: 10 },
 };
 export type Size = keyof typeof SIZES;
 export const BACKGROUNDS = ['black', 'theme'] as const;
@@ -23,6 +24,8 @@ export type CardConfig = {
   sounds?: Volume;
   /** Black, or the colour the theme gives a card. */
   background?: Background;
+  /** Lets people zoom in on the sphere and turn it, and writes the names of the devices beside the points. */
+  explore?: boolean;
 };
 
 /** Throws for a size or a volume that there is not, which the dashboard shows in place of the card. */
@@ -46,8 +49,9 @@ export function configForm() {
       { name: 'shapes', default: true, selector: { boolean: {} } },
       { name: 'sounds', default: 'low', selector: choice(SETTINGS.volumes) },
       { name: 'background', default: 'black', selector: choice(SETTINGS.backgrounds) },
+      { name: 'explore', default: false, selector: { boolean: {} } },
     ] as const,
-    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' | 'background' }) => SETTINGS[name],
+    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' | 'background' | 'explore' }) => SETTINGS[name],
     /** An error here makes the dashboard offer its code editor. */
     assertConfig({ accent }: CardConfig): void {
       if (typeof accent === 'string') throw new Error(SETTINGS.accentByName);

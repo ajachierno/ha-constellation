@@ -1,8 +1,9 @@
 """What the card draws its sphere from, when that is the devices of the home.
 
 Only numbers go to the card: which group a device is in, which device it is
-reached through, how many entities it has and how it is connected. No names,
-and nothing of this leaves the home.
+reached through, how many entities it has and how it is connected. A card that
+lets people look round the sphere also asks for the names of the devices and
+of their groups, to write beside the points. Nothing of this leaves the home.
 """
 
 from __future__ import annotations
@@ -13,8 +14,10 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_loaded_integration
 
 from .const import SPHERE_INTEGRATION, SPHERE_NETWORK, SPHERE_ROOM
 
@@ -40,13 +43,27 @@ _BLUETOOTH_DOMAINS = {"bluetooth", "ibeacon", "private_ble_device", "bthome"}
 # it is reached through. The strongest are kept.
 MAX_SIBLINGS = 2
 
+# The longest name that goes to the card.
+MAX_NAME = 60
+_NETWORKS = {
+    OTHER: "Everything else",
+    ZIGBEE: "Zigbee",
+    ZWAVE: "Z-Wave",
+    NETWORK: "Wi-Fi and Ethernet",
+    BLUETOOTH: "Bluetooth",
+    THREAD: "Thread and Matter",
+}
+
 
 @callback
-def device_map(hass: HomeAssistant, sphere: str) -> dict[str, Any] | None:
+def device_map(
+    hass: HomeAssistant, sphere: str, names: bool = False
+) -> dict[str, Any] | None:
     """Return the devices for the card, or None for a sphere of its own points.
 
     Each device is [group, device it is reached through or -1, entities, how
     it is connected]. "links" joins devices of a mesh that hear each other.
+    With `names` come the name of each device and of each group.
     """
     if sphere not in (SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK):
         return None
@@ -106,7 +123,32 @@ def device_map(hass: HomeAssistant, sphere: str) -> dict[str, Any] | None:
             if a in place and b in place and a != b
         }
     )
-    return {"devices": rows, "links": [list(link) for link in links]}
+    result: dict[str, Any] = {
+        "devices": rows,
+        "links": [list(link) for link in links],
+    }
+    if names:
+        result["names"] = [
+            (device.name_by_user or device.name or "")[:MAX_NAME] for device in devices
+        ]
+        result["groups"] = [_group_name(hass, sphere, key) for key in groups]
+    return result
+
+
+def _group_name(hass: HomeAssistant, sphere: str, key: Any) -> str:
+    """What a hub of the sphere is called."""
+    if sphere == SPHERE_NETWORK:
+        return _NETWORKS[key]
+    if sphere == SPHERE_ROOM:
+        area = ar.async_get(hass).async_get_area(key) if key else None
+        return area.name[:MAX_NAME] if area else "No room"
+    if not key:
+        return "No integration"
+    try:
+        return async_get_loaded_integration(hass, key).name[:MAX_NAME]
+    except Exception:
+        # One that is set up but did not load.
+        return str(key)[:MAX_NAME]
 
 
 def all_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:

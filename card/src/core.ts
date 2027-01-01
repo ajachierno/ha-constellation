@@ -247,6 +247,28 @@ const FEW_SPOKES = 120;
 const FAINTEST_SPOKES = 0.8;
 /** What to fit until the canvas has a size of its own. */
 const UNSIZED = 400;
+/** How far in people can zoom, and how much larger the points are then at most. */
+export const MOST_ZOOM = 9;
+const MOST_GROWN = 2;
+/** Zoomed in further than this, the sphere no longer turns by itself. */
+const TURNS_UNTIL = 1.05;
+/** How far the sphere can be tipped towards or away from the viewer, in radians. */
+const MOST_TILT = 1.4;
+
+/** Where the points that stand for something are on the canvas, for writing their names beside them. */
+export type Sight = {
+  /**
+   * Four numbers for each: x and y in CSS pixels from the top left, how near it is from 0 at the back of the
+   * sphere to 1 at the front, and its radius in pixels.
+   */
+  places: Float32Array;
+  /** What each stands for, as the layout has it. */
+  named: Int32Array;
+  nodes: number;
+  /** How clearly the sphere shows as the devices of the home, from 0 to 1. Not at all during a call. */
+  clear: number;
+  zoom: number;
+};
 
 export type Orb = {
   setLook(look: Look): void;
@@ -265,12 +287,29 @@ export type Orb = {
   setMap(map: DeviceMap | null): void;
   /** Fits the picture to the canvas, in CSS pixels. Nothing is drawn while either is 0. */
   resize(width: number, height: number): void;
+  /** Zooms in or out by a factor. A call and its shapes show at the full size whatever the zoom. */
+  zoomBy(factor: number): void;
+  /** Turns the sphere as a drag of this many CSS pixels across and down would. */
+  turn(across: number, down: number): void;
+  /** Says whether someone is holding the sphere, which then does not turn by itself. */
+  hold(held: boolean): void;
   /** Stops for good and gives up the WebGL context. The canvas cannot be used for another orb. */
   dispose(): void;
 };
 
 /** What there is without WebGL: it takes every call and draws nothing, so that the rest of the card still works. */
-const noOrb = (): Orb => ({ setLook() {}, setMeters() {}, showShape() {}, setAccent() {}, setMap() {}, resize() {}, dispose() {} });
+const noOrb = (): Orb => ({
+  setLook() {},
+  setMeters() {},
+  showShape() {},
+  setAccent() {},
+  setMap() {},
+  resize() {},
+  zoomBy() {},
+  turn() {},
+  hold() {},
+  dispose() {},
+});
 
 /**
  * Draws the sphere in a canvas. With `reducedMotion` nothing moves: each change is one new still picture.
@@ -283,7 +322,15 @@ export function createOrb(
     reducedMotion,
     shapes,
     map = null,
-  }: { accent: RGB; reducedMotion: boolean; shapes: boolean; map?: DeviceMap | null },
+    onSight,
+  }: {
+    accent: RGB;
+    reducedMotion: boolean;
+    shapes: boolean;
+    map?: DeviceMap | null;
+    /** Told after each picture where the points of the home are in it. */
+    onSight?: (sight: Sight) => void;
+  },
 ): Orb {
   let renderer: WebGLRenderer;
   try {
@@ -294,6 +341,7 @@ export function createOrb(
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.1, 20);
   camera.position.z = DISTANCE;
+  camera.updateMatrixWorld();
 
   const uniforms = {
     colour: { value: new Vector3() },
@@ -422,9 +470,57 @@ export function createOrb(
   let nextLayout: ReturnType<typeof layoutMap> = null;
   /** How much of its light the sphere has while one takes the place of another. */
   let veil = 1;
+  /** The layout the sphere is now drawn from. */
+  let layout: ReturnType<typeof layoutMap> = null;
+
+  /** How far in people have asked to be, and how far in the picture is. */
+  let zoomWant = 1;
+  let zoom = 1;
+  /** The zoom the camera was last set for. */
+  let zoomSet = 1;
+  /** How far people have turned the sphere, on top of its own turning. */
+  let turnYaw = 0;
+  let turnTilt = 0;
+  let held = false;
+  /** How much of its own turning the sphere keeps, from 0 to 1. */
+  let turns = 1;
+  /** The tangent of half the camera's angle at no zoom, and the canvas in CSS pixels. */
+  let halfView = Math.tan(MathUtils.degToRad(25));
+  let canvasWidth = 0;
+  let canvasHeight = 0;
+  /** The size of a point at no zoom: as the shader wants it, and in CSS pixels. */
+  let dotScale = 1;
+  let dotPixels = 1;
+  const sight: Sight = { places: new Float32Array(POINTS * 4), named: new Int32Array(0), nodes: 0, clear: 0, zoom: 1 };
+  const at = new Vector3();
+
+  /** Tells `onSight` where the points of the home now are. */
+  function see(): void {
+    if (!onSight) return;
+    sight.clear = layout ? uniforms.own.value * veil * (1 - uniforms.formed.value) : 0;
+    sight.zoom = zoom;
+    sight.nodes = layout && sight.clear > 0.01 ? layout.nodes : 0;
+    if (layout && sight.nodes) {
+      sight.named = layout.named;
+      sphere.updateMatrixWorld();
+      const scale = sphere.scale.x || 1;
+      const grown = Math.min(MOST_GROWN, Math.sqrt(zoom));
+      for (let i = 0; i < sight.nodes; i++) {
+        at.fromArray(layout.positions, i * 3).applyMatrix4(sphere.matrixWorld);
+        const z = at.z;
+        at.project(camera);
+        sight.places[i * 4] = (at.x * 0.5 + 0.5) * canvasWidth;
+        sight.places[i * 4 + 1] = (0.5 - at.y * 0.5) * canvasHeight;
+        sight.places[i * 4 + 2] = (z / scale + 1) / 2;
+        sight.places[i * 4 + 3] = (layout.sizes[i]! * (DISTANCE / (DISTANCE - z)) * 6 * dotPixels * grown) / 2;
+      }
+    }
+    onSight(sight);
+  }
 
   /** Puts the points of the sphere where a layout has them, or back where they stand for nothing. */
-  function rebuild(layout: ReturnType<typeof layoutMap>): void {
+  function rebuild(given: ReturnType<typeof layoutMap>): void {
+    layout = given;
     constellation.setHomes(layout?.positions ?? cloud.positions);
     (size.array as Float32Array).set(layout?.sizes ?? cloud.sizes);
     (shown.array as Float32Array).set(layout?.shown ?? new Float32Array(POINTS).fill(1));
@@ -446,7 +542,14 @@ export function createOrb(
     // How much of its light the latest breath takes away.
     const lost = (dim * (1 - Math.sin(breath))) / 2;
     sphere.scale.setScalar(1 + Math.sin(breath) * pulse + BEAT_SIZE * activity.beat);
-    sphere.rotation.set(constellation.tilt, constellation.yaw, 0);
+    sphere.rotation.set(constellation.tilt + turnTilt, constellation.yaw + turnYaw, 0);
+    if (zoomSet !== zoom) {
+      zoomSet = zoom;
+      camera.fov = MathUtils.radToDeg(2 * Math.atan(halfView / zoom));
+      camera.updateProjectionMatrix();
+    }
+    // Zoomed in, the points are further apart and a little larger, and the drifting ones make way.
+    uniforms.dpr.value = dotScale * Math.min(MOST_GROWN, Math.sqrt(zoom));
     if (constellation.pairs !== pairs) drawLines(constellation.pairs);
     const light = constellation.light * (1 - lost) * (1 + BEAT_LIGHT * activity.beat) * veil;
     uniforms.colour.value.set(cloudColour[0] / 255, cloudColour[1] / 255, cloudColour[2] / 255);
@@ -454,8 +557,9 @@ export function createOrb(
     uniforms.links.value = constellation.links * light;
     uniforms.light.value = light;
     mute(colour, fieldUniforms.colour.value);
-    fieldUniforms.light.value = fieldShows * (1 - BREATH_SHARE * lost);
+    fieldUniforms.light.value = (fieldShows * (1 - BREATH_SHARE * lost)) / (zoom * zoom);
     renderer.render(scene, camera);
+    see();
   }
 
   function frame(at: number): void {
@@ -483,8 +587,17 @@ export function createOrb(
     // The colours of the networks show on the sphere at rest, and give way to a call's and a shape's.
     uniforms.own.value += ((look === 'idle' && !shaped ? 1 : 0) - uniforms.own.value) * (1 - Math.exp(-5 * dt));
 
+    // A call and its shapes show at the full size. The sphere at rest shows as far in as people asked.
+    const zoomTo = look === 'idle' && !shaped ? zoomWant : 1;
+    zoom += (zoomTo - zoom) * (1 - Math.exp(-10 * dt));
+    if (Math.abs(zoomTo - zoom) < 0.001) zoom = zoomTo;
+    const own = held || zoomWant > TURNS_UNTIL ? 0 : 1;
+    turns += (own - turns) * ease(dt);
+    // Left alone at no zoom, it stands up straight again.
+    if (own) turnTilt -= turnTilt * ease(dt);
+
     const moving = !constellation.resting;
-    constellation.step(gap, spin);
+    constellation.step(gap, spin * turns);
     if (moving) position.needsUpdate = true;
     glow.needsUpdate = true;
 
@@ -517,6 +630,7 @@ export function createOrb(
     pulse = 0;
     uniforms.formed.value = placed ? 1 : 0;
     uniforms.own.value = look === 'idle' && !placed ? 1 : 0;
+    zoom = look === 'idle' && !placed ? zoomWant : 1;
     draw();
   }
 
@@ -550,6 +664,8 @@ export function createOrb(
     setLook(next) {
       if (disposed) return;
       look = next;
+      // What a call shows is drawn for the whole sphere.
+      if (look !== 'idle') zoomWant = 1;
       constellation.setSpeaking(look === 'speaking');
       // The user has cut in, so what the voice had still to show is out of date.
       if (look === 'hearing') constellation.dropWaiting();
@@ -592,11 +708,16 @@ export function createOrb(
         renderer.setPixelRatio(dpr);
         renderer.setSize(width, height, false);
         const { radius, box, edge, ...fit } = fitFor(width, height);
-        uniforms.dpr.value = dpr * fit.dot;
+        dotScale = dpr * fit.dot;
+        dotPixels = fit.dot;
+        canvasWidth = width;
+        canvasHeight = height;
         fieldUniforms.dpr.value = dpr * fit.fieldDot;
         fieldShows = fit.field;
         camera.aspect = width / height;
-        camera.fov = MathUtils.radToDeg(2 * Math.atan(height / (2 * radius * DISTANCE)));
+        halfView = height / (2 * radius * DISTANCE);
+        zoomSet = zoom;
+        camera.fov = MathUtils.radToDeg(2 * Math.atan(halfView / zoom));
         camera.updateProjectionMatrix();
         ambient.resize(box, edge);
         if (sparse !== fit.sparse) {
@@ -608,6 +729,22 @@ export function createOrb(
         if (request) draw();
       }
       wake();
+    },
+    zoomBy(factor) {
+      if (disposed || !(factor > 0) || !Number.isFinite(factor)) return;
+      zoomWant = Math.min(MOST_ZOOM, Math.max(1, zoomWant * factor));
+      still();
+    },
+    turn(across, down) {
+      if (disposed || !Number.isFinite(across) || !Number.isFinite(down)) return;
+      // The front of the sphere goes with the finger.
+      const perPixel = (2 * DISTANCE * halfView) / (zoom * Math.max(1, canvasHeight));
+      turnYaw += across * perPixel;
+      turnTilt = Math.min(MOST_TILT, Math.max(-MOST_TILT, turnTilt + down * perPixel));
+      still();
+    },
+    hold(next) {
+      held = next;
     },
     dispose() {
       if (disposed) return;

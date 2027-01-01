@@ -90,10 +90,11 @@ size: large
 | --- | --- | --- |
 | `title` | Any text | No title |
 | `accent` | Colour of the sphere: `[255, 152, 0]`, or any CSS colour | Your theme's primary colour |
-| `size` | `small`, `medium`, `large` | `medium` |
+| `size` | `small`, `medium`, `large`, `xlarge` | `medium` |
 | `shapes` | `true`, `false`. There are 1,026 shapes | `true` |
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
 | `background` | `black`, or `theme` for the colour your theme gives a card | `black` |
+| `explore` | `true` to zoom in on the sphere and turn it, with the names of your devices beside the points | `false` |
 
 The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.
 
@@ -261,7 +262,13 @@ The sphere also draws the mesh where Home Assistant knows it. A Z-Wave device is
 
 Shapes form the same way with all four, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub. A sphere drawn from a mesh shows it as it was when the dashboard loaded.
 
-For this, Home Assistant gives the card a list with four numbers for each device: its group, the device it is reached through, how many entities it has, and a number from 0 to 5 for its kind of network. With it comes a list of pairs of devices that hear each other in a mesh. The lists hold no names and no addresses and goes only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
+For this, Home Assistant gives the card a list with four numbers for each device: its group, the device it is reached through, how many entities it has, and a number from 0 to 5 for its kind of network. With it comes a list of pairs of devices that hear each other in a mesh. The lists hold no names and no addresses and go only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
+
+### Looking round the sphere
+
+Set `explore: true` on a card, and `size: xlarge` for room to look, to go into a sphere drawn from your devices. Scroll or pinch to zoom in, and drag to turn the sphere. Each point then has the name of its device beside it, and each hub the name of its integration, room or kind of network. At first only the hubs and the largest devices are named. More names appear the further in you go, as the points move apart. Zoomed in, the sphere stops turning by itself. A tap still starts a call, and a call shows at the full size.
+
+For the names, a card with `explore` on asks Home Assistant for the names of your devices, rooms and integrations along with the numbers. They go to that card in your browser and nowhere else.
 
 ## Privacy
 
@@ -292,7 +299,7 @@ What OpenRouter and OpenAI keep, and for how long, is set by their privacy polic
 
 Two things outside Constellation's own code also use the internet. If you install or update through HACS, HACS downloads the files from GitHub. And Home Assistant itself has its own connections, which this integration does not change.
 
-With the sphere drawn from your devices, Home Assistant sends the card in your browser a list of numbers that says how your devices are grouped and joined and what kind of network each is on, with no names or addresses in it. That list stays between Home Assistant and the card, and is not sent to OpenRouter or anyone else.
+With the sphere drawn from your devices, Home Assistant sends the card in your browser a list of numbers that says how your devices are grouped and joined and what kind of network each is on, with no names or addresses in it. A card with `explore` switched on also gets the names of your devices, rooms and integrations, to write beside the points. All of this stays between Home Assistant and the card, and is not sent to OpenRouter or anyone else.
 
 Constellation itself stores your key and settings in Home Assistant, and a count of the call seconds used today. It stores no audio and no transcripts. When info logging is on for the integration, Home Assistant's log gets a line for each call with the user's ID, the length and why it ended.
 
