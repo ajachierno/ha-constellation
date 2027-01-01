@@ -167,13 +167,37 @@ A call also ends after 10 seconds without any audio from the microphone. One scr
 
 Browsers only let a page use the microphone over a secure connection: an `https://` address, or `localhost` in a browser on the Home Assistant machine itself. If you open Home Assistant at a plain `http://` address, the card cannot start a call.
 
-Ways to get an https address:
+When you add the integration from a plain `http://` address, the setup screen says so. On the card, the message "The microphone needs a secure (https) connection" links to this section.
 
-- Home Assistant Cloud gives you one for remote access.
-- A reverse proxy, which is a web server in front of Home Assistant, with a certificate.
-- A certificate set up in Home Assistant itself.
+Constellation cannot set this up for you. A certificate that browsers trust is only issued for a name you own, and the name has to be known to your network, so both are yours to arrange. Pick the route that fits your home.
 
-Use the https address on every device that should make calls, also at home. Then allow microphone access when the browser asks. In a phone app, the app also needs the microphone permission.
+### You already have an https address
+
+If you use Home Assistant Cloud, a tunnel or your own proxy for remote access, you already have an `https://` address. Open Home Assistant at that address at home too. Calls then pass through that service, and stop working when your internet connection is down.
+
+### A local https address with the Home Assistant add-ons
+
+This gives you an address such as `https://home.example.com` that works on every device in your home and stays inside it. It needs Home Assistant OS or Supervised, and a name you control: your own domain, or a free one from [Duck DNS](https://www.duckdns.org). The steps follow the add-ons' own documentation, which has the details for each DNS provider.
+
+1. Point the name at Home Assistant's address in your home, for example `192.168.1.20`. You can add a record in the local DNS of your router, or an ordinary A record with that address at your DNS provider. Some routers drop answers that hold a home address, which is called DNS rebind protection. If the name does not resolve at home, use the router's local DNS or allow the name there.
+2. Install the Let's Encrypt add-on. Set your name under `domains`, `challenge: dns`, and your DNS provider with its API credentials under `dns`. With the DNS challenge, nothing in your home has to be reachable from the internet. Start the add-on. It writes `fullchain.pem` and `privkey.pem` to the `/ssl` folder.
+3. Install the "NGINX Home Assistant SSL proxy" add-on, set `domain` to your name and start it. It serves Home Assistant over https on port 443 and leaves your `http://` address working as before.
+4. In Home Assistant, under Settings > System > Network > HTTP server, turn on "Trust X-Forwarded-For" and add `172.30.33.0/24`, the network of the add-ons, to "Trusted proxies". Before Home Assistant 2026.8 these are `use_x_forwarded_for` and `trusted_proxies` under `http:` in `configuration.yaml`. Restart Home Assistant.
+5. Open `https://` followed by your name. Use that address in the phone app as well.
+
+The Let's Encrypt add-on renews a certificate only when it is started. Add an automation that starts it once a week, then restarts the proxy add-on.
+
+Without add-ons, on Home Assistant Container or Core, any reverse proxy with a certificate does the same. Caddy and Nginx Proxy Manager can get the certificate themselves.
+
+You can also give the certificate to Home Assistant itself, with its two paths under the same HTTP server settings, and skip the proxy. Home Assistant then answers over https only, so everything that uses its `http://` address has to change to `https://`.
+
+### One browser, without a certificate
+
+Chrome and Edge can be told to treat one plain address as secure. Open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, enter your address, such as `http://homeassistant.local:8123`, choose Enabled and restart the browser. This holds for that browser on that device only. Firefox, Safari and the Home Assistant phone apps have no such setting.
+
+### After that
+
+Use the https address on every device that should make calls. Then allow microphone access when the browser asks. In a phone app, the app also needs the microphone permission.
 
 ## Dashboards set up in YAML
 

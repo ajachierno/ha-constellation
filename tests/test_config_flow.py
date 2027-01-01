@@ -4,8 +4,10 @@ import json
 import logging
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from homeassistant.components.http import current_request
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
@@ -440,3 +442,45 @@ def test_history_option_explains_its_privacy_cost_on_screen():
     ):
         assert said in text
     assert DEFAULT_OPTIONS["history"] is False
+
+
+@pytest.mark.parametrize(
+    ("headers", "warned"),
+    [
+        ({"Origin": "http://homeassistant.local:8123"}, True),
+        ({"Referer": "http://192.168.1.20:8123/config/integrations"}, True),
+        ({"Origin": "https://home.example.com"}, False),
+        ({"Origin": "http://localhost:8123"}, False),
+        ({"Origin": "http://127.0.0.1:8123"}, False),
+        ({"Origin": "http://ha.localhost:8123"}, False),
+        ({"Origin": "null"}, False),
+        ({}, False),
+    ],
+)
+async def test_setup_warns_that_the_microphone_needs_https(
+    hass: HomeAssistant, headers, warned
+):
+    token = current_request.set(SimpleNamespace(headers=headers))
+    try:
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+    finally:
+        current_request.reset(token)
+    note = result["description_placeholders"]["microphone"]
+    assert ("will not work at the address you are using now" in note) is warned
+    assert ("#microphone" in note) is warned
+
+
+async def test_setup_outside_a_browser_says_nothing_of_the_microphone(
+    hass: HomeAssistant,
+):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["description_placeholders"] == {"microphone": ""}
+
+
+def test_setup_text_has_a_place_for_the_microphone_warning():
+    strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+    assert strings["config"]["step"]["user"]["description"].startswith("{microphone}")

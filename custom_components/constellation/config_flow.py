@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.http import current_request
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -29,6 +30,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from yarl import URL
 
 from .const import (
     CONF_ADMIN_ONLY,
@@ -52,6 +54,44 @@ from .const import (
 from .realtime import RealtimeError, validate_key
 
 _LOGGER = logging.getLogger(__name__)
+
+MICROPHONE_HELP = "https://github.com/ajachierno/ha-constellation#microphone"
+
+# Shown above the setup form to someone who opened Home Assistant over plain
+# http, where no browser lets the card use the microphone.
+_PLAIN_HTTP_NOTE = (
+    "**The microphone will not work at the address you are using now.** "
+    "Browsers only let a page use the microphone over https, and you opened "
+    "Home Assistant over plain http. You can finish the setup here. To make "
+    f"calls, open Home Assistant at an https address: [how to get one]"
+    f"({MICROPHONE_HELP}).\n\n"
+)
+_OWN_MACHINE = {"localhost", "127.0.0.1", "::1"}
+
+
+def _plain_http() -> bool:
+    """Whether the browser filling in the form reached Home Assistant over http.
+
+    Taken from what the browser says of its own address, as a proxy can hide
+    it from the request. Without that, nothing is said.
+    """
+    request = current_request.get()
+    if request is None:
+        return False
+    address = request.headers.get("Origin") or request.headers.get("Referer")
+    if not address:
+        return False
+    try:
+        url = URL(address)
+    except ValueError:
+        return False
+    host = url.host or ""
+    return (
+        url.scheme == "http"
+        and host not in _OWN_MACHINE
+        and not host.endswith(".localhost")
+    )
+
 
 _KEY_SCHEMA = vol.Schema(
     {
@@ -120,7 +160,12 @@ class ConstellationConfigFlow(ConfigFlow, domain=DOMAIN):
                     options=dict(DEFAULT_OPTIONS),
                 )
         return self.async_show_form(
-            step_id="user", data_schema=_SETUP_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=_SETUP_SCHEMA,
+            errors=errors,
+            description_placeholders={
+                "microphone": _PLAIN_HTTP_NOTE if _plain_http() else ""
+            },
         )
 
     async def async_step_reauth(
