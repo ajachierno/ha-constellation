@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_loaded_integration
 
 from .access import may_call
-from .const import CONF_SPHERE, DOMAIN, SPHERE_RANDOM
+from .const import CONF_SPHERE, DOMAIN, SPHERE_RANDOM, SPHERES
 from .devicemap import device_map
 from .session import Call
 
@@ -91,7 +91,12 @@ def async_register(hass: HomeAssistant) -> None:
 
 @callback
 @websocket_api.websocket_command(
-    {vol.Required("type"): "constellation/info", vol.Optional("names"): bool}
+    {
+        vol.Required("type"): "constellation/info",
+        vol.Optional("names"): bool,
+        # A card can ask for another sphere than the one set for all of them.
+        vol.Optional("sphere"): vol.In([s for s in SPHERES if s != SPHERE_RANDOM]),
+    }
 )
 def ws_info(
     hass: HomeAssistant,
@@ -101,7 +106,9 @@ def ws_info(
     """Tell the card whether this user can call."""
     entry = _loaded_entry(hass)
     can_start = entry is not None and may_call(entry, connection.user)
-    sphere = entry.options.get(CONF_SPHERE, SPHERE_RANDOM) if can_start else None
+    sphere = None
+    if can_start:
+        sphere = msg.get("sphere") or entry.options.get(CONF_SPHERE, SPHERE_RANDOM)
     connection.send_result(
         msg["id"],
         {

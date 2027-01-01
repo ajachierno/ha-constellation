@@ -11,6 +11,9 @@ export const SIZES = {
   xlarge: { height: 600, units: 13, rows: 10 },
 };
 export type Size = keyof typeof SIZES;
+/** What a card can draw its sphere from. `auto` is what is set for the integration. */
+export const SPHERES = ['auto', 'integration', 'room', 'network', 'paths'] as const;
+export type Sphere = (typeof SPHERES)[number];
 export const BACKGROUNDS = ['black', 'theme'] as const;
 export type Background = (typeof BACKGROUNDS)[number];
 
@@ -26,14 +29,17 @@ export type CardConfig = {
   background?: Background;
   /** Lets people zoom in on the sphere and turn it, and writes the names of the devices beside the points. */
   explore?: boolean;
+  /** Draws this card's sphere from something other than what is set for the integration. */
+  sphere?: Sphere;
 };
 
 /** Throws for a size or a volume that there is not, which the dashboard shows in place of the card. */
-export function checkConfig({ size, sounds, background }: CardConfig): void {
+export function checkConfig({ size, sounds, background, sphere }: CardConfig): void {
   const sizes = Object.keys(SIZES);
   if (size !== undefined && !sizes.includes(size)) throw new Error(SETTINGS.notOneOf('size', sizes));
   if (sounds !== undefined && !VOLUMES.includes(sounds)) throw new Error(SETTINGS.notOneOf('sounds', VOLUMES));
   if (background !== undefined && !BACKGROUNDS.includes(background)) throw new Error(SETTINGS.notOneOf('background', BACKGROUNDS));
+  if (sphere !== undefined && !SPHERES.includes(sphere)) throw new Error(SETTINGS.notOneOf('sphere', SPHERES));
 }
 
 /** The visual editor. The defaults only say what an option does while it is left out. */
@@ -50,8 +56,9 @@ export function configForm() {
       { name: 'sounds', default: 'low', selector: choice(SETTINGS.volumes) },
       { name: 'background', default: 'black', selector: choice(SETTINGS.backgrounds) },
       { name: 'explore', default: false, selector: { boolean: {} } },
+      { name: 'sphere', default: 'auto', selector: choice(SETTINGS.spheres) },
     ] as const,
-    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' | 'background' | 'explore' }) => SETTINGS[name],
+    computeLabel: ({ name }: { name: 'title' | 'accent' | 'size' | 'shapes' | 'sounds' | 'background' | 'explore' | 'sphere' }) => SETTINGS[name],
     /** An error here makes the dashboard offer its code editor. */
     assertConfig({ accent }: CardConfig): void {
       if (typeof accent === 'string') throw new Error(SETTINGS.accentByName);

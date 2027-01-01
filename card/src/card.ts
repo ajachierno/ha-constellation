@@ -164,7 +164,7 @@ export class ConstellationCard extends HTMLElement {
         this.dropSounds();
         if (this.call) this.readySounds();
       }
-      if (!config.explore !== !before.explore) {
+      if (!config.explore !== !before.explore || this.sphere(config) !== this.sphere(before)) {
         // The names come with the map, which is asked for again.
         this.info = null;
         this.pointers.clear();
@@ -347,7 +347,8 @@ export class ConstellationCard extends HTMLElement {
     if (this.asking || this.inEditor || !this.home || this.info?.can_start) return;
     clearTimeout(this.askLater);
     this.asking = true;
-    this.home.callWS<Info>({ type: 'constellation/info', ...(this.config.explore ? { names: true } : {}) }).then(
+    const sphere = this.sphere(this.config);
+    this.home.callWS<Info>({ type: 'constellation/info', ...(this.config.explore ? { names: true } : {}), ...(sphere ? { sphere } : {}) }).then(
       (info) => this.learn(info),
       // With any other error it stays unknown, and a tap finds out what is wrong.
       (error) => this.learn(reasonOf(error) === 'not_configured' ? { configured: false, can_start: false } : this.info),
@@ -376,6 +377,11 @@ export class ConstellationCard extends HTMLElement {
     clearTimeout(this.askLater);
     if (this.info?.can_start || !this.isConnected || this.inEditor || document.hidden) return;
     this.askLater = setTimeout(() => (this.inView && !document.hidden ? this.ask() : this.askSoon()), ASK_AGAIN_MS);
+  }
+
+  /** The sphere a card asks for by itself, or nothing for what is set for the integration. */
+  private sphere({ sphere }: CardConfig): string | undefined {
+    return sphere && sphere !== 'auto' ? sphere : undefined;
   }
 
   /** Why a tap would lead nowhere, or null. */

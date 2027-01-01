@@ -26,6 +26,8 @@ export type DeviceMap = {
   links?: readonly (readonly [number, number])[];
   names?: readonly (string | null)[];
   groups?: readonly (string | null)[];
+  /** Draw no lines but those between a device and what it is reached through, and those of `links`. */
+  bare?: boolean;
 };
 
 /** What a point stands for when it is not a device: Home Assistant, or the hub that the smallest groups share. */
@@ -124,6 +126,7 @@ export function isDeviceMap(value: unknown): value is DeviceMap {
 export function layoutMap(map: DeviceMap, count: number): Layout | null {
   const given = map.devices;
   if (!given.length || count < 3) return null;
+  const bare = map.bare === true;
   const entities = given.map((device) => Math.max(0, whole(device[2])));
   const groupOf = given.map((device) => Math.max(0, whole(device[0])));
 
@@ -264,7 +267,7 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
       dirs[h]!,
       HUB_RADIUS,
       1.5 + Math.min(1, Math.sqrt(members.length) * 0.08),
-      0,
+      bare ? -1 : 0,
       members.every((i) => protocolOf(given[i]!) === first) ? first : 0,
     );
     const group = groupOf[list[0]!]!;
@@ -283,7 +286,7 @@ export function layoutMap(map: DeviceMap, count: number): Layout | null {
     });
     // Each is joined to the nearest one that is closer to the hub, so every line is short and all lead back to it.
     const reached = [hub];
-    for (const one of [...placed].sort((a, b) => apart(a.id, hub) - apart(b.id, hub) || a.id - b.id)) {
+    for (const one of bare ? [] : [...placed].sort((a, b) => apart(a.id, hub) - apart(b.id, hub) || a.id - b.id)) {
       let nearest = hub;
       for (const other of reached) if (apart(one.id, other) < apart(one.id, nearest)) nearest = other;
       links.push(nearest, one.id);

@@ -152,7 +152,9 @@ def test_option_says_on_screen_that_nothing_leaves_the_network():
         "integration",
         "room",
         "network",
+        "paths",
     }
+    assert "no line is drawn that Home Assistant does not know of" in text
     assert DEFAULT_OPTIONS["sphere"] == "random"
 
 
@@ -185,6 +187,17 @@ async def test_card_gets_the_map_only_when_asked_for_and_allowed(
     assert len(named["names"]) == len(named["devices"])
     await other.send_json_auto_id({"type": "constellation/info", "names": True})
     assert (await other.receive_json(timeout=5))["result"]["sphere"] is None
+
+    # A card can ask for another sphere than the one set for all of them.
+    await client.send_json_auto_id({"type": "constellation/info", "sphere": "paths"})
+    paths = (await client.receive_json(timeout=5))["result"]["sphere"]
+    assert paths["bare"] is True
+    assert "bare" not in await sphere(client)
+    await other.send_json_auto_id({"type": "constellation/info", "sphere": "paths"})
+    assert (await other.receive_json(timeout=5))["result"]["sphere"] is None
+    for wrong in ("random", "everything"):
+        await client.send_json_auto_id({"type": "constellation/info", "sphere": wrong})
+        assert not (await client.receive_json(timeout=5))["success"]
 
 
 def _device(hass, domain, name, connections=(), via=None):
@@ -248,8 +261,11 @@ def _loaded(hass, monkeypatch, runtime_data):
     )
 
 
-def _zwave(hass, monkeypatch, routes):
-    """A Z-Wave network: node number -> the nodes its last route went through."""
+def _zwave(hass, monkeypatch, routes, before=None):
+    """A Z-Wave network: node number -> the nodes its last route went through.
+
+    `before` has the route that worked before that one, for the nodes with one.
+    """
     nodes = {}
     for number in routes:
         nodes[number] = SimpleNamespace(node_id=number, statistics=None)
@@ -257,7 +273,10 @@ def _zwave(hass, monkeypatch, routes):
         nodes[number].statistics = SimpleNamespace(
             lwr=SimpleNamespace(repeaters=[nodes[n] for n in through])
             if through is not None
-            else None
+            else None,
+            nlwr=SimpleNamespace(repeaters=[nodes[n] for n in before[number]])
+            if before and number in before
+            else None,
         )
     _loaded(
         hass,
@@ -280,6 +299,24 @@ def test_a_z_wave_device_is_joined_to_the_last_repeater_of_its_route(
     rows = device_map(hass, "network")["devices"]
     assert [row[1] for row in rows] == [-1, 0, 1, 2, 0]
     assert {row[3] for row in rows} == {devicemap.ZWAVE}
+
+
+def test_real_paths_have_every_hop_of_the_last_two_z_wave_routes(
+    hass: HomeAssistant, monkeypatch
+):
+    _zwave(
+        hass,
+        monkeypatch,
+        {1: None, 2: [], 3: [2], 4: [2, 3], 5: None},
+        before={4: [5], 3: []},
+    )
+    sent = device_map(hass, "paths")
+    # Nothing is known of the way to 5, so it is joined to nothing.
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 1, 2, -1]
+    assert sent["bare"] is True
+    # Last routes: 1-2, 1-2-3, 1-2-3-4. The ones before: 1-3 and 1-5-4.
+    assert sent["links"] == [[0, 1], [0, 2], [0, 4], [1, 2], [2, 3], [3, 4]]
+    assert "bare" not in device_map(hass, "network")
 
 
 def _zigbee(hass, neighbours):
@@ -331,6 +368,111 @@ def test_a_zigbee_device_is_joined_to_its_parent_and_the_siblings_it_hears_best(
     # the rest, so they are joined to the coordinator.
     assert [row[1] for row in sent["devices"]] == [-1, 0, 1, 0, 0, 0]
     assert sent["links"] == [[2, 3], [3, 4]]
+
+
+def test_real_paths_have_every_zigbee_neighbour_and_guess_no_parent(
+    hass: HomeAssistant,
+):
+    for address in ("00:00", "00:01", "00:02", "00:03", "00:04"):
+        _device(hass, "zha", address, {(dr.CONNECTION_ZIGBEE, address)})
+    _zigbee(
+        hass,
+        {
+            "00:00": [("00:01", "Child", 200)],
+            "00:02": [("00:01", "Parent", 180)],
+            "00:03": [
+                ("00:00", "Sibling", 90),
+                ("00:01", "Sibling", 80),
+                ("00:02", "None_of_the_above", 70),
+            ],
+        },
+    )
+    sent = device_map(hass, "paths")
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 1, -1, -1]
+    assert sent["links"] == [[0, 3], [1, 3], [2, 3]]
+
+
+def _unifi(hass, monkeypatch, devices, clients):
+    """A UniFi network.
+
+    `devices` is address -> address of its uplink. `clients` is address ->
+    (on a cable, its switch, its access point).
+    """
+    api = SimpleNamespace(
+        devices={
+            mac: SimpleNamespace(
+                raw={"mac": mac, "uplink": {"uplink_mac": up} if up else {}}
+            )
+            for mac, up in devices.items()
+        },
+        clients={
+            mac: SimpleNamespace(
+                raw={"mac": mac, "is_wired": wired, "sw_mac": switch, "ap_mac": ap}
+            )
+            for mac, (wired, switch, ap) in clients.items()
+        },
+    )
+    monkeypatch.setattr(
+        hass.config_entries,
+        "async_loaded_entries",
+        lambda domain: (
+            [SimpleNamespace(runtime_data=SimpleNamespace(api=api))]
+            if domain == "unifi"
+            else []
+        ),
+    )
+
+
+def test_real_paths_lead_from_a_device_to_its_access_point_switch_and_gateway(
+    hass: HomeAssistant, monkeypatch
+):
+    def mac(name, address):
+        return _device(hass, "unifi", name, {(dr.CONNECTION_NETWORK_MAC, address)})
+
+    for name, address in (
+        ("gateway", "aa:00:00:00:00:01"),
+        ("switch", "aa:00:00:00:00:02"),
+        ("access point", "aa:00:00:00:00:03"),
+        ("phone", "bb:00:00:00:00:01"),
+        ("printer", "bb:00:00:00:00:02"),
+        ("stranger", "bb:00:00:00:00:03"),
+    ):
+        mac(name, address)
+    _unifi(
+        hass,
+        monkeypatch,
+        {
+            "aa:00:00:00:00:01": None,
+            "aa:00:00:00:00:02": "aa:00:00:00:00:01",
+            "aa:00:00:00:00:03": "AA:00:00:00:00:02",
+            "aa:00:00:00:00:09": "aa:00:00:00:00:01",
+        },
+        {
+            # A phone on the access point, which also names the switch behind it.
+            "bb:00:00:00:00:01": (False, "aa:00:00:00:00:02", "aa:00:00:00:00:03"),
+            "bb:00:00:00:00:02": (True, "aa:00:00:00:00:02", ""),
+            "bb:00:00:00:00:09": (True, "aa:00:00:00:00:02", ""),
+        },
+    )
+    sent = device_map(hass, "paths")
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 1, 2, 1, -1]
+    assert sent["links"] == []
+    # The other spheres leave UniFi alone.
+    assert [row[1] for row in device_map(hass, "network")["devices"]] == [-1] * 6
+
+
+def test_real_paths_without_a_network_that_can_be_read(
+    hass: HomeAssistant, home, monkeypatch
+):
+    monkeypatch.setattr(
+        hass.config_entries,
+        "async_loaded_entries",
+        lambda domain: [SimpleNamespace(runtime_data=None)],
+    )
+    sent = device_map(hass, "paths", names=True)
+    assert [row[1] for row in sent["devices"]] == [-1, 0, 0, -1]
+    assert sent["groups"] == ["Everything else"]
+    assert sent["bare"] is True
 
 
 def test_a_mesh_that_cannot_be_read_leaves_the_rest_as_it_was(

@@ -95,6 +95,7 @@ size: large
 | `sounds` | `off`, `low`, `medium`, `high` | `low` |
 | `background` | `black`, or `theme` for the colour your theme gives a card | `black` |
 | `explore` | `true` to zoom in on the sphere and turn it, with the names of your devices beside the points | `false` |
+| `sphere` | `integration`, `room`, `network` or `paths`, to draw this card's sphere from something other than the integration's "Sphere" option | The integration's option |
 
 The visual editor only takes `accent` as red, green and blue. If your device asks for reduced motion, the sphere does not animate and shapes make no sound.
 
@@ -244,6 +245,7 @@ The "Sphere" option sets what the points of the sphere stand for:
 - Your devices, by integration: Home Assistant is the point in the middle. Each integration is a hub near it, and the devices of an integration fill their own part of the sphere around that hub. Lines join each device to a neighbour nearer the hub, so every line leads back to it. A device that is reached through another one, such as a light behind a bridge, is joined to that one.
 - Your devices, by room: the same, with a hub for each room and one for the devices that have no room.
 - Your devices, by network: the same, with a hub for each kind of network: Zigbee, Z-Wave, Wi-Fi and Ethernet, Bluetooth, Thread and Matter, and one for everything else.
+- Your devices, by network, real paths only: the hubs and devices of the choice above, with no line that Home Assistant does not know to be real. See [Real paths](#real-paths).
 
 A larger point is a device with more entities. Disabled devices are left out.
 
@@ -260,9 +262,26 @@ With any of the three device views, each device has the colour of its network wh
 
 The sphere also draws the mesh where Home Assistant knows it. A Z-Wave device is joined to the last repeater of the route it was last reached by, or to the controller when it is reached directly. A Zigbee device of ZHA is joined to its parent, or to the coordinator when ZHA has not yet scanned its neighbours, and routers that hear each other well are joined too. A device whose parent is in another room or integration keeps its own place and gets a line to that parent. Zigbee2MQTT devices arrive over MQTT without their mesh, and Wi-Fi and Bluetooth devices are not joined to an access point or a proxy.
 
-Shapes form the same way with all four, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub. A sphere drawn from a mesh shows it as it was when the dashboard loaded.
+Shapes form the same way with all of these, whatever the size of your home. The card always draws 1,100 points. In a home with fewer devices, the spare points wait unseen on the ones that show and come out of them when a shape forms. In a home with more, the sphere shows the devices with the most entities, and with more than 48 integrations or rooms the smallest share a hub. A sphere drawn from a mesh shows it as it was when the dashboard loaded.
 
 For this, Home Assistant gives the card a list with four numbers for each device: its group, the device it is reached through, how many entities it has, and a number from 0 to 5 for its kind of network. With it comes a list of pairs of devices that hear each other in a mesh. The lists hold no names and no addresses and go only to the card in your browser, see [Privacy](#privacy). Reload the dashboard after you change the option.
+
+### Real paths
+
+With the other choices, most lines only hold a group together: a device is joined to a neighbour nearer its hub. With "real paths only" those lines are gone, and so are the ones from the hubs to Home Assistant. What is left:
+
+| Network | What a line is | Where it comes from |
+| --- | --- | --- |
+| Z-Wave | Every hop of the last route that worked to a device, and of the one that worked before it | Z-Wave JS |
+| Zigbee | Every neighbour a device names: its parent, its children and the routers it hears | ZHA |
+| Wi-Fi and Ethernet | From a device to its access point, or to its switch when it is on a cable, and from each access point and switch up to the gateway | The UniFi Network integration |
+| Any | From a device to the bridge or hub Home Assistant reaches it through | Home Assistant's device registry |
+
+A device with no line is one Home Assistant knows no path of. That is every Bluetooth device, every Wi-Fi device on a network other than UniFi, a Z-Wave device that has not been reached since Z-Wave JS started, and a Zigbee device ZHA has not scanned. Zigbee2MQTT devices have no lines either. Z-Wave reports routes and not the full list of neighbours, so the two routes are all there is to draw.
+
+The lines are as they were when the dashboard loaded. A phone that has moved to another access point shows there after a reload.
+
+A card can draw a sphere of its own, whatever the option says. Set `sphere` on the card to `integration`, `room`, `network` or `paths`. Two cards on one dashboard can then show two different spheres.
 
 ### Looking round the sphere
 

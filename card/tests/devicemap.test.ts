@@ -255,3 +255,20 @@ describe('what each point stands for', () => {
     expect(new Set(named.filter((what) => what >= 0)).size).toBe(400);
   });
 });
+
+describe('a sphere of real paths only', () => {
+  it('draws no line of its own: only to what a device is reached through, and those of a mesh', () => {
+    const devices: MapDevice[] = [[0, -1, 2, 3], [0, 0, 2, 3], [0, 1, 2, 3], [0, -1, 2, 3], [1, -1, 2, 1], [1, -1, 2, 1]];
+    const filled = layoutMap({ devices, links: [[4, 5]] }, COUNT)!;
+    const bare = layoutMap({ devices, links: [[4, 5]], bare: true }, COUNT)!;
+    expect(bare.nodes).toBe(filled.nodes);
+    expect([...bare.positions]).toEqual([...filled.positions]);
+    const point = (layout: typeof bare, device: number) => [...layout.named.slice(0, layout.nodes)].indexOf(device);
+    const lines = (layout: typeof bare) =>
+      Array.from({ length: layout.links.length / 2 }, (_, i) => [layout.links[i * 2]!, layout.links[i * 2 + 1]!].sort((a, b) => a - b).join('-')).sort();
+    const join = (layout: typeof bare, a: number, b: number) => [point(layout, a), point(layout, b)].sort((x, y) => x - y).join('-');
+    expect(lines(bare)).toEqual([join(bare, 0, 1), join(bare, 1, 2), join(bare, 4, 5)].sort());
+    // With lines of its own, every point is joined to something.
+    expect(filled.links.length / 2).toBeGreaterThanOrEqual(filled.nodes - 1);
+  });
+});

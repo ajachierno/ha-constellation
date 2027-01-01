@@ -695,6 +695,21 @@ describe('looking round the sphere', () => {
     expect(orb().options.onSight).toBeTypeOf('function');
   });
 
+  it('asks for a sphere of its own when it is set to one', async () => {
+    const card = await make({ sphere: 'paths', explore: true });
+    await settle();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info', names: true, sphere: 'paths' });
+    hass.callWS.mockClear();
+    card.setConfig({ type: 'custom:constellation-card', sphere: 'auto', explore: true });
+    await settle();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info', names: true });
+    hass.callWS.mockClear();
+    card.setConfig({ type: 'custom:constellation-card', sphere: 'room' });
+    await settle();
+    expect(hass.callWS).toHaveBeenCalledExactlyOnceWith({ type: 'constellation/info', sphere: 'room' });
+    expect(() => card.setConfig({ type: 'custom:constellation-card', sphere: 'everything' as never })).toThrow('"sphere" has to be one of');
+  });
+
   it('turns with a drag, which is no tap', async () => {
     const card = await explorer();
     pointer(card, 'pointerdown', 100, 100);
@@ -814,13 +829,13 @@ describe('the settings', () => {
     expect(card.getCardSize()).toBeGreaterThan(medium);
   });
 
-  it('offers exactly the seven options in the visual editor, each with a label and its default', () => {
+  it('offers exactly the eight options in the visual editor, each with a label and its default', () => {
     expect(ConstellationCard.getStubConfig()).toEqual({});
     const { schema, computeLabel, assertConfig } = ConstellationCard.getConfigForm();
-    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds', 'background', 'explore']);
+    expect(schema.map(({ name }) => name)).toEqual(['title', 'accent', 'size', 'shapes', 'sounds', 'background', 'explore', 'sphere']);
     for (const field of schema) expect(computeLabel(field)).toMatch(/^[A-Z]/);
     const defaults = Object.fromEntries(schema.map((field) => [field.name, 'default' in field ? field.default : undefined]));
-    expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low', explore: false });
+    expect(defaults).toMatchObject({ size: 'medium', shapes: true, sounds: 'low', explore: false, sphere: 'auto' });
     // The colour field only knows the three numbers, so a name is left to the code editor.
     expect(() => assertConfig({ type: 'custom:constellation-card', accent: 'teal' })).toThrow();
     expect(() => assertConfig({ type: 'custom:constellation-card', accent: [1, 2, 3] })).not.toThrow();

@@ -36,7 +36,15 @@ SPHERE_RANDOM = "random"
 SPHERE_INTEGRATION = "integration"
 SPHERE_ROOM = "room"
 SPHERE_NETWORK = "network"
-SPHERES = [SPHERE_RANDOM, SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK]
+# By network, with only the lines that Home Assistant knows to be real.
+SPHERE_PATHS = "paths"
+SPHERES = [
+    SPHERE_RANDOM,
+    SPHERE_INTEGRATION,
+    SPHERE_ROOM,
+    SPHERE_NETWORK,
+    SPHERE_PATHS,
+]
 
 DEFAULT_VOICE = "marin"
 # The model's OpenRouter page lists no voices (only "marin" appears, in the

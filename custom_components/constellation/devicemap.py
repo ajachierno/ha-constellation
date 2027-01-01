@@ -19,7 +19,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_loaded_integration
 
-from .const import SPHERE_INTEGRATION, SPHERE_NETWORK, SPHERE_ROOM
+from .const import SPHERE_INTEGRATION, SPHERE_NETWORK, SPHERE_PATHS, SPHERE_ROOM
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,9 +64,15 @@ def device_map(
     Each device is [group, device it is reached through or -1, entities, how
     it is connected]. "links" joins devices of a mesh that hear each other.
     With `names` come the name of each device and of each group.
+
+    The sphere of real paths is the one by network with nothing drawn that is
+    not known: "bare" tells the card to add no lines of its own. It has every
+    partner of a mesh device, and the way from a device on the network through
+    its access point and switches to the gateway.
     """
-    if sphere not in (SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK):
+    if sphere not in (SPHERE_INTEGRATION, SPHERE_ROOM, SPHERE_NETWORK, SPHERE_PATHS):
         return None
+    real = sphere == SPHERE_PATHS
     entities = Counter(
         entry.device_id
         for entry in er.async_get(hass).entities.values()
@@ -86,9 +92,10 @@ def device_map(
     # device registry says, which only knows the stick or the bridge.
     through: dict[str, str] = {}
     hears: list[tuple[str, str]] = []
-    for read in (_zwave_routes, _zigbee_mesh):
+    readers: tuple[_Reader, ...] = (_zwave_routes, _zigbee_mesh)
+    for read in (*readers, _unifi_uplinks) if real else readers:
         try:
-            parents, siblings = read(hass, devices)
+            parents, siblings = read(hass, devices, real)
         except Exception:
             # These read what another integration keeps for itself, which can
             # change with any release. The sphere then shows no mesh for it.
@@ -102,7 +109,7 @@ def device_map(
     for device in devices:
         if sphere == SPHERE_ROOM:
             key = device.area_id
-        elif sphere == SPHERE_NETWORK:
+        elif sphere in (SPHERE_NETWORK, SPHERE_PATHS):
             key = protocols[device.id]
         else:
             key = domains[device.id]
@@ -127,6 +134,8 @@ def device_map(
         "devices": rows,
         "links": [list(link) for link in links],
     }
+    if real:
+        result["bare"] = True
     if names:
         result["names"] = [
             (device.name_by_user or device.name or "")[:MAX_NAME] for device in devices
@@ -137,7 +146,7 @@ def device_map(
 
 def _group_name(hass: HomeAssistant, sphere: str, key: Any) -> str:
     """What a hub of the sphere is called."""
-    if sphere == SPHERE_NETWORK:
+    if sphere in (SPHERE_NETWORK, SPHERE_PATHS):
         return _NETWORKS[key]
     if sphere == SPHERE_ROOM:
         area = ar.async_get(hass).async_get_area(key) if key else None
@@ -197,14 +206,17 @@ def _protocol(device: dr.DeviceEntry, domain: str | None) -> int:
 
 
 _Mesh = tuple[dict[str, str], list[tuple[str, str]]]
-_Reader = Callable[[HomeAssistant, list[dr.DeviceEntry]], _Mesh]
+_Reader = Callable[[HomeAssistant, list[dr.DeviceEntry], bool], _Mesh]
 
 
-def _zwave_routes(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
+def _zwave_routes(
+    hass: HomeAssistant, devices: list[dr.DeviceEntry], everything: bool = False
+) -> _Mesh:
     """The device each Z-Wave device was last reached through.
 
     That is the last repeater of the route that last worked, or the controller
-    when there was none.
+    when there was none. With `everything` come all the hops of that route and
+    of the one that worked before it, which are the partners Z-Wave names.
     """
     by_node: dict[str, str] = {}
     for device in devices:
@@ -212,6 +224,7 @@ def _zwave_routes(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
             if domain == "zwave_js":
                 by_node[str(value)] = device.id
     parents: dict[str, str] = {}
+    hops: list[tuple[str, str]] = []
     for entry in hass.config_entries.async_loaded_entries("zwave_js"):
         controller = entry.runtime_data.client.driver.controller
         home = controller.home_id
@@ -220,21 +233,43 @@ def _zwave_routes(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
             device = by_node.get(f"{home}-{node.node_id}")
             if device is None or device == stick:
                 continue
-            try:
-                route = node.statistics.lwr
-                repeaters = list(route.repeaters) if route else []
-            except Exception:
-                # A route can name a node that has left the network.
+            routes = []
+            for which in ("lwr", "nlwr") if everything else ("lwr",):
+                try:
+                    route = getattr(node.statistics, which, None)
+                    routes.append(list(route.repeaters) if route else None)
+                except Exception:
+                    # A route can name a node that has left the network.
+                    routes.append(None if everything else [])
+            repeaters = routes[0]
+            # Without a route nothing is known. The sphere that is not only of
+            # real paths then takes the controller, as the likeliest.
+            if repeaters is None and not everything:
                 repeaters = []
-            last = repeaters[-1].node_id if repeaters else None
-            parent = by_node.get(f"{home}-{last}") if last is not None else stick
-            if parent and parent != device:
-                parents[device] = parent
-    return parents, []
+            if repeaters is not None:
+                last = repeaters[-1].node_id if repeaters else None
+                parent = by_node.get(f"{home}-{last}") if last is not None else stick
+                if parent and parent != device:
+                    parents[device] = parent
+            for route in routes if everything else ():
+                if route is None:
+                    continue
+                way = [stick, *(by_node.get(f"{home}-{n.node_id}") for n in route)]
+                way.append(device)
+                hops.extend(
+                    (a, b) for a, b in zip(way, way[1:], strict=False) if a and b
+                )
+    return parents, hops
 
 
-def _zigbee_mesh(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
-    """The parent of each Zigbee device of ZHA, and the siblings it hears best."""
+def _zigbee_mesh(
+    hass: HomeAssistant, devices: list[dr.DeviceEntry], everything: bool = False
+) -> _Mesh:
+    """The parent of each Zigbee device of ZHA, and the siblings it hears best.
+
+    With `everything` come all the neighbours a device names, and a device
+    that names none is joined to nothing.
+    """
     by_ieee: dict[str, str] = {}
     for device in devices:
         for kind, value in device.connections:
@@ -261,16 +296,53 @@ def _zigbee_mesh(hass: HomeAssistant, devices: list[dr.DeviceEntry]) -> _Mesh:
                 parents[device] = other
             elif relationship == "Child":
                 parents.setdefault(other, device)
-            elif relationship == "Sibling":
+            elif relationship == "Sibling" or everything:
                 heard.setdefault(device, []).append((int(neighbour.lqi or 0), other))
     if coordinator:
         parents.pop(coordinator, None)
-        for device in by_ieee.values():
+        for device in () if everything else by_ieee.values():
             if device != coordinator:
                 parents.setdefault(device, coordinator)
     siblings = [
         (device, other)
         for device, others in heard.items()
-        for _, other in sorted(others, reverse=True)[:MAX_SIBLINGS]
+        for _, other in sorted(others, reverse=True)[
+            : None if everything else MAX_SIBLINGS
+        ]
     ]
     return parents, siblings
+
+
+def _unifi_uplinks(
+    hass: HomeAssistant, devices: list[dr.DeviceEntry], everything: bool = True
+) -> _Mesh:
+    """What each device on a UniFi network is plugged into or joined to.
+
+    An access point or a switch leads to the device its uplink goes to, up to
+    the gateway. Anything else leads to its access point, or to its switch
+    when it is on a cable.
+    """
+    by_mac: dict[str, str] = {}
+    for device in devices:
+        for kind, value in device.connections:
+            if kind == dr.CONNECTION_NETWORK_MAC:
+                by_mac.setdefault(dr.format_mac(str(value)), device.id)
+    parents: dict[str, str] = {}
+
+    def join(mac: Any, to: Any) -> None:
+        device = by_mac.get(dr.format_mac(str(mac))) if mac else None
+        parent = by_mac.get(dr.format_mac(str(to))) if to else None
+        if device and parent and device != parent:
+            parents[device] = parent
+
+    for entry in hass.config_entries.async_loaded_entries("unifi") if by_mac else ():
+        api = entry.runtime_data.api
+        for client in api.clients.values():
+            raw = client.raw
+            wired = raw.get("is_wired")
+            join(raw.get("mac"), raw.get("sw_mac") if wired else raw.get("ap_mac"))
+        # After the clients, as a switch can also be listed as one of them.
+        for device in api.devices.values():
+            raw = device.raw
+            join(raw.get("mac"), (raw.get("uplink") or {}).get("uplink_mac"))
+    return parents, []
